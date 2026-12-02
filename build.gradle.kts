@@ -138,9 +138,14 @@ tasks.bootJar {
 
 kotlin {
     compilerOptions {
-        freeCompilerArgs.add("-Xjsr305=strict")
+        freeCompilerArgs.addAll("-Xjsr305=strict", "-Xjdk-release=17")
         jvmTarget.set(JvmTarget.JVM_17)
     }
+}
+
+// The build runs on newer JDKs, but consumers may still be on 17: fail on any API missing there.
+tasks.withType<JavaCompile> {
+    options.release.set(17)
 }
 
 tasks.withType<Test> {
