@@ -1,16 +1,15 @@
 //https://docs.gradle.org/current/kotlin-dsl/index.html
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import nu.studer.gradle.jooq.JooqEdition
 import java.nio.file.Files
 import java.nio.file.Paths
 
 plugins {
-    kotlin("jvm") version "1.8.0"
-    application
-    id("nu.studer.jooq") version "8.1"
-    id("org.springframework.boot") version "3.0.4"
-    id("io.spring.dependency-management") version "1.1.0"
-    kotlin("plugin.spring") version "1.7.22"
+    kotlin("jvm") version "2.5.0"
+    id("nu.studer.jooq") version "10.2.1"
+    id("org.springframework.boot") version "3.5.16"
+    id("io.spring.dependency-management") version "1.1.7"
+    kotlin("plugin.spring") version "2.5.0"
     `maven-publish`
 }
 
@@ -39,6 +38,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework:spring-webflux")
     testImplementation("org.springframework.graphql:spring-graphql-test")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 //https://docs.gradle.org/current/userguide/publishing_maven.html
@@ -82,16 +82,14 @@ tasks.register<Test>("integrationTest") {
 }
 
 // produces byos-sources.jar in build/libs
-tasks {
-    val sourcesJar by creating(Jar::class) {
-        archiveClassifier.set("sources")
-        from(sourceSets.getByName("main").java.srcDirs)
-        from(sourceSets.getByName("main").kotlin.srcDirs)
-    }
+val sourcesJar = tasks.register<Jar>("sourcesJar") {
+    archiveClassifier.set("sources")
+    from(sourceSets.getByName("main").java.srcDirs)
+    from(sourceSets.getByName("main").kotlin.srcDirs)
+}
 
-    artifacts {
-        archives(sourcesJar)
-    }
+tasks.assemble {
+    dependsOn(sourcesJar)
 }
 
 publishing {
@@ -126,10 +124,10 @@ tasks.bootJar {
     enabled = false
 }
 
-tasks.withType<KotlinCompile> {
-    kotlinOptions {
-        freeCompilerArgs = listOf("-Xjsr305=strict")
-        jvmTarget = "17"
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xjsr305=strict")
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
