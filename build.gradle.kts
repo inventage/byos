@@ -172,6 +172,9 @@ jooq {
 
 val jooqOutputDir = File("${project.projectDir}/src/integration-test/java-generated")
 
+// Only stop a container this build started. A container started by hand or by CI stays up.
+var postgresStartedByBuild = false
+
 tasks.register("startPostgresContainer") {
     doLast {
         val processCheck = ProcessBuilder("bash", "-c", "docker ps --format '{{.Ports}}' | grep '5432->'")
@@ -205,12 +208,16 @@ tasks.register("startPostgresContainer") {
             throw RuntimeException("setup_db.sh failed with exit code $exitCodeSetup")
         }
 
+        postgresStartedByBuild = true
         println("PostgreSQL setup complete!")
     }
 }
 
 
 tasks.register("stopPostgresContainer") {
+    onlyIf { postgresStartedByBuild }
+    // Finalizes both generateJooq and integrationTest; keep the DB up until the tests are done.
+    mustRunAfter("integrationTest")
     doLast {
         println("Stopping PostgreSQL container...")
         val process = ProcessBuilder("docker", "stop", "sakila")
@@ -237,6 +244,10 @@ tasks.named("generateJooq") {
         !exists
     }
     dependsOn("startPostgresContainer")
+    finalizedBy("stopPostgresContainer")
+}
+
+tasks.named("integrationTest") {
     finalizedBy("stopPostgresContainer")
 }
 
