@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 1.0.3-[Unreleased]
 
+### Added
+
+- `offset` argument, to skip rows before the first returned row and jump to any page.
+
 ## [1.0.2]-202606040709-16-c8ea62f
 
 ### Changed

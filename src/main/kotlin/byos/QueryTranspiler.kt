@@ -1,6 +1,7 @@
 package byos
 
 import byos.ByosConstants.AFTER
+import byos.ByosConstants.OFFSET
 import byos.ByosConstants.ORDER_BY
 import byos.ByosConstants.WHERE
 import byos.ByosConstants.DISTINCT_ON
@@ -277,7 +278,8 @@ class QueryTranspiler(
         val (orderByArgument, otherArguments2) = otherArguments.partition { it.name == ORDER_BY }
         val (afterArgument, otherArguments3) = otherArguments2.partition { it.name == AFTER }
         val (whereArgument, otherArguments4) = otherArguments3.partition { it.name == WHERE }
-        val (distinctOnArgument, filterArguments) = otherArguments4.partition { it.name == DISTINCT_ON }
+        val (offsetArgument, otherArguments5) = otherArguments4.partition { it.name == OFFSET }
+        val (distinctOnArgument, filterArguments) = otherArguments5.partition { it.name == DISTINCT_ON }
 
         val distinctOnFields = (distinctOnArgument.firstOrNull()?.value as? ArrayValue)
             ?.values
@@ -288,6 +290,7 @@ class QueryTranspiler(
 
         //val limitValue = (paginationArgument.firstOrNull()?.value as IntValue?)?.value
         val limitValue = ConditionFactory.extractIntValue(paginationArgument.firstOrNull()?.value, variables)?.value
+        val offsetValue = ConditionFactory.extractIntValue(offsetArgument.firstOrNull()?.value, variables)?.value
 
         val providedOrderCriteria: Map<org.jooq.Field<*>, String> =
             (orderByArgument.firstOrNull()?.value as? ArrayValue)
@@ -360,6 +363,7 @@ class QueryTranspiler(
                         .and(afterCondition)
                         .orderBy(orderByFieldsWithDirection)
                         .apply { if (limitValue != null) limit(limitValue) }
+                        .apply { if (offsetValue != null) offset(offsetValue) }
                 )
 
         val totalCountSubquery =
@@ -449,7 +453,8 @@ class QueryTranspiler(
                                                                                 )
                                                                             )
                                                                                 .greaterThan(
-                                                                                    limitValue
+                                                                                    // count_after_cursor is counted before OFFSET and LIMIT
+                                                                                    limitValue + (offsetValue ?: BigInteger.ZERO)
                                                                                 )
                                                                     }
                                                                 )
