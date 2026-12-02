@@ -1,5 +1,6 @@
 //https://docs.gradle.org/current/kotlin-dsl/index.html
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import nu.studer.gradle.jooq.JooqEdition
 import nu.studer.gradle.jooq.JooqGenerate
 
@@ -25,6 +26,8 @@ repositories {
 
 // Spring Boot 3.5 manages Testcontainers 1.x; the 2.x artifacts used here need the matching core.
 extra["testcontainers.version"] = "2.0.5"
+// Kotlin libraries the published jar depends on. Kept at the language level set in compilerOptions below.
+val kotlinLibrariesVersion = "2.2.0"
 // Keep jOOQ in line with the committed generated classes; Spring Boot 3.5 would pull in 3.19.
 extra["jooq.version"] = "3.17.6"
 
@@ -34,7 +37,7 @@ dependencies {
     implementation("org.postgresql:postgresql:42.2.27")
     implementation("org.jooq:jooq:3.17.6")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinLibrariesVersion")
     implementation("com.graphql-java:graphql-java:21.5")
 
     testImplementation(kotlin("test"))
@@ -137,9 +140,15 @@ tasks.bootJar {
 }
 
 kotlin {
+    // The stdlib carries its own metadata version, so the published dependency on it has to match the pin below.
+    coreLibrariesVersion = kotlinLibrariesVersion
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict", "-Xjdk-release=17")
         jvmTarget.set(JvmTarget.JVM_17)
+        // Kotlin compilers read metadata at most one version newer than their own, so 2.5 metadata would lock out
+        // consumers below Kotlin 2.4. 2.2 is the oldest level the 2.5 compiler still accepts.
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
     }
 }
 
