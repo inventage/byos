@@ -1,16 +1,16 @@
 //https://docs.gradle.org/current/kotlin-dsl/index.html
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import nu.studer.gradle.jooq.JooqEdition
-import java.nio.file.Files
-import java.nio.file.Paths
+import nu.studer.gradle.jooq.JooqGenerate
+
 
 plugins {
-    kotlin("jvm") version "1.8.0"
-    application
-    id("nu.studer.jooq") version "8.1"
-    id("org.springframework.boot") version "3.0.4"
-    id("io.spring.dependency-management") version "1.1.0"
-    kotlin("plugin.spring") version "1.7.22"
+    kotlin("jvm") version "2.5.0"
+    id("nu.studer.jooq") version "10.2.1"
+    id("org.springframework.boot") version "3.5.16"
+    id("io.spring.dependency-management") version "1.1.7"
+    kotlin("plugin.spring") version "2.5.0"
     `maven-publish`
 }
 
@@ -24,13 +24,20 @@ repositories {
     mavenCentral()
 }
 
+// Spring Boot 3.5 manages Testcontainers 1.x; the 2.x artifacts used here need the matching core.
+extra["testcontainers.version"] = "2.0.5"
+// Kotlin libraries the published jar depends on. Kept at the language level set in compilerOptions below.
+val kotlinLibrariesVersion = "2.2.0"
+// Keep jOOQ in line with the committed generated classes; Spring Boot 3.5 would pull in 3.19.
+extra["jooq.version"] = "3.17.6"
+
 dependencies {
     jooqGenerator("org.postgresql:postgresql:42.2.27")
 
     implementation("org.postgresql:postgresql:42.2.27")
     implementation("org.jooq:jooq:3.17.6")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:$kotlinLibrariesVersion")
     implementation("com.graphql-java:graphql-java:21.5")
 
     testImplementation(kotlin("test"))
@@ -39,6 +46,8 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework:spring-webflux")
     testImplementation("org.springframework.graphql:spring-graphql-test")
+    testImplementation("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
 }
 
 //https://docs.gradle.org/current/userguide/publishing_maven.html
@@ -48,6 +57,12 @@ sourceSets {
         java.srcDir("src/integration-test/java")
         java.srcDir("src/integration-test/java-generated")
         kotlin.srcDir("src/integration-test/kotlin")
+        resources {
+            srcDir("src/integration-test/resources")
+            // Only what the Testcontainers setup needs; application.properties and the GraphQL schema
+            // stay off the classpath as before.
+            include("META-INF/**", "full_dump.sql")
+        }
         compileClasspath += sourceSets["main"].output + configurations["testRuntimeClasspath"]
         runtimeClasspath += output + compileClasspath
     }
@@ -82,16 +97,14 @@ tasks.register<Test>("integrationTest") {
 }
 
 // produces byos-sources.jar in build/libs
-tasks {
-    val sourcesJar by creating(Jar::class) {
-        archiveClassifier.set("sources")
-        from(sourceSets.getByName("main").java.srcDirs)
-        from(sourceSets.getByName("main").kotlin.srcDirs)
-    }
+val sourcesJar = tasks.register<Jar>("sourcesJar") {
+    archiveClassifier.set("sources")
+    from(sourceSets.getByName("main").java.srcDirs)
+    from(sourceSets.getByName("main").kotlin.srcDirs)
+}
 
-    artifacts {
-        archives(sourcesJar)
-    }
+tasks.assemble {
+    dependsOn(sourcesJar)
 }
 
 publishing {
@@ -126,11 +139,22 @@ tasks.bootJar {
     enabled = false
 }
 
-tasks.withType<KotlinCompile> {
-    kotlinOptions {
-        freeCompilerArgs = listOf("-Xjsr305=strict")
-        jvmTarget = "17"
+kotlin {
+    // The stdlib carries its own metadata version, so the published dependency on it has to match the pin below.
+    coreLibrariesVersion = kotlinLibrariesVersion
+    compilerOptions {
+        freeCompilerArgs.addAll("-Xjsr305=strict", "-Xjdk-release=17")
+        jvmTarget.set(JvmTarget.JVM_17)
+        // Kotlin compilers read metadata at most one version newer than their own, so 2.5 metadata would lock out
+        // consumers below Kotlin 2.4. 2.2 is the oldest level the 2.5 compiler still accepts.
+        languageVersion.set(KotlinVersion.KOTLIN_2_2)
+        apiVersion.set(KotlinVersion.KOTLIN_2_2)
     }
+}
+
+// The build runs on newer JDKs, but consumers may still be on 17: fail on any API missing there.
+tasks.withType<JavaCompile> {
+    options.release.set(17)
 }
 
 tasks.withType<Test> {
@@ -147,12 +171,17 @@ jooq {
 
                 jdbc.apply {
                     driver = "org.postgresql.Driver"
-                    url = "jdbc:postgresql://localhost:5432/sakila"
+                    // Set to the throwaway container's URL when generateJooq runs.
+                    url = ""
                     user = "postgres"
                     password = "postgres"
                 }
                 generator.apply {
                     name = "org.jooq.codegen.JavaGenerator"
+                    // The jOOQ plugin writes 3.19 defaults; 3.17 generated RecordN/RowN types by default.
+                    generate.apply {
+                        isRecordsImplementingRecordN = true
+                    }
                     database.apply {
                         name = "org.jooq.meta.postgres.PostgresDatabase"
                         inputSchema = "public"
@@ -172,70 +201,11 @@ jooq {
 
 val jooqOutputDir = File("${project.projectDir}/src/integration-test/java-generated")
 
-// Only stop a container this build started. A container started by hand or by CI stays up.
-var postgresStartedByBuild = false
-
-tasks.register("startPostgresContainer") {
-    doLast {
-        val processCheck = ProcessBuilder("bash", "-c", "docker ps --format '{{.Ports}}' | grep '5432->'")
-            .redirectOutput(ProcessBuilder.Redirect.PIPE)
-            .redirectError(ProcessBuilder.Redirect.PIPE)
-            .start()
-
-        val runningContainers = processCheck.inputStream.bufferedReader().readText().trim()
-
-        val dirPath = Paths.get("${project.projectDir}/src/integration-test/java-generated")
-        val dirExists = Files.exists(dirPath)
-
-        if (runningContainers.isNotEmpty()) {
-            println("A container is already running on port 5432. Skipping task.")
-            return@doLast
-        }
-
-        if (dirExists) {
-            println("Directory '/src/integration-test/java-generated' already exists. Skipping task.")
-            return@doLast
-        }
-
-        println("Running setup_db.sh script...")
-        val processSetup = ProcessBuilder("bash", "${project.projectDir}/setup_db.sh")
-            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-
-        val exitCodeSetup = processSetup.waitFor()
-        if (exitCodeSetup != 0) {
-            throw RuntimeException("setup_db.sh failed with exit code $exitCodeSetup")
-        }
-
-        postgresStartedByBuild = true
-        println("PostgreSQL setup complete!")
-    }
+val sakilaDatabase = gradle.sharedServices.registerIfAbsent("sakilaDatabase", SakilaDatabase::class) {
+    parameters.dumpFile.set(layout.projectDirectory.file("src/integration-test/resources/full_dump.sql"))
 }
 
-
-tasks.register("stopPostgresContainer") {
-    onlyIf { postgresStartedByBuild }
-    // Finalizes both generateJooq and integrationTest; keep the DB up until the tests are done.
-    mustRunAfter("integrationTest")
-    doLast {
-        println("Stopping PostgreSQL container...")
-        val process = ProcessBuilder("docker", "stop", "sakila")
-            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
-            println("Failed to stop PostgreSQL container. It may not have been running.")
-        } else {
-            println("PostgreSQL container stopped.")
-        }
-    }
-}
-
-
-tasks.named("generateJooq") {
+tasks.named<JooqGenerate>("generateJooq") {
     onlyIf {
         val exists = jooqOutputDir.exists() && jooqOutputDir.list()?.isNotEmpty() == true
         if (exists) {
@@ -243,29 +213,12 @@ tasks.named("generateJooq") {
         }
         !exists
     }
-    dependsOn("startPostgresContainer")
-    finalizedBy("stopPostgresContainer")
-}
-
-tasks.named("integrationTest") {
-    finalizedBy("stopPostgresContainer")
-}
-
-tasks.register("endPostgresContainer") {
-    doLast {
-        val process = ProcessBuilder("bash", "${project.projectDir}/setup_db.sh")
-            .redirectOutput(ProcessBuilder.Redirect.INHERIT)
-            .redirectError(ProcessBuilder.Redirect.INHERIT)
-            .start()
-
-        val exitCode = process.waitFor()
-        if (exitCode != 0) {
-            throw RuntimeException("setup_db.sh failed with exit code $exitCode")
-        }
-        println("PostgreSQL setup complete!")
+    usesService(sakilaDatabase)
+    val jdbc = jooq.configurations.getByName("main").jooqConfiguration.jdbc
+    doFirst {
+        jdbc.url = sakilaDatabase.get().jdbcUrl
     }
 }
-
 
 tasks.named("build") {
     dependsOn("generateJooq")

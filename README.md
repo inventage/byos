@@ -64,6 +64,14 @@ query { allFilms(orderBy: [{title: asc}]) { edges { node { film_id title } } } }
 - `src/main/resources/graphql` contains the GraphQL schema.
 - `src/test/kotlin/example` contains the tests for the example application.
 
+## Tests
+
+`./gradlew integrationTest` runs the integration tests against a throwaway Postgres 17 container loaded with the sakila dump (`src/integration-test/resources/full_dump.sql`). Testcontainers starts it on a random port and removes it when the tests finish, so nothing has to run on port 5432. Docker must be running.
+
+The jOOQ classes in `src/integration-test/java-generated` are committed. `./gradlew generateJooq` regenerates them against the same kind of container, but only when that directory is missing or empty.
+
+To run the example application by hand, `./setup_db.sh` starts the sakila database in Docker on port 5432.
+
 ## If you want to try it out...
 
 ... you will have to have a local psql version of the [sakila](https://github.com/jOOQ/sakila/tree/main/postgres-sakila-db) database with this small addition:
