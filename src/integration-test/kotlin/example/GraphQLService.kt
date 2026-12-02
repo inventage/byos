@@ -1,12 +1,15 @@
 package example
 
 import byos.QueryTranspiler
+import byos.coerceVariables
+import byos.toErrorSpecification
 import byos.WhereCondition
 import byos.executeJooqQuery
 import byos.formatGraphQLResponse
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import graphql.GraphQL
+import graphql.GraphQLException
 import graphql.introspection.IntrospectionQuery
 import graphql.language.Document
 import graphql.language.FragmentDefinition
@@ -51,13 +54,19 @@ class GraphQLService {
             val result = graphQL.execute(IntrospectionQuery.INTROSPECTION_QUERY)
             return objectMapper.writeValueAsString(result.toSpecification())
         }
+        val variables = try {
+            coerceVariables(schema, ast, requestInfo.variables)
+        } catch (e: GraphQLException) {
+            return objectMapper.writeValueAsString(mapOf("data" to null, "errors" to listOf(e.toErrorSpecification())))
+        }
+
         val fragments = document.definitions.filterIsInstance<FragmentDefinition>()
 
         val queryTrees = queryTranspiler.buildInternalQueryTrees(ast, fragments)
         val results =
             queryTrees.map { tree ->
                 executeJooqQuery { ctx ->
-                    ctx.select(queryTranspiler.resolveInternalQueryTree(tree, requestInfo.variables)).fetch()
+                    ctx.select(queryTranspiler.resolveInternalQueryTree(tree, variables)).fetch()
                 }
             }
         results.map(::println)

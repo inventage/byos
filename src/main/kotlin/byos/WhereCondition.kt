@@ -56,7 +56,8 @@ class WhereCondition(private val tableAndConditionService: TableAndConditionServ
         }
 
     fun getForAfterArgument(afterArgument: Argument, orderByFields: List<SortField<*>>, table: Table<out Record>): Condition {
-        val after = (afterArgument.value as StringValue).value
+        // after: null asks for the first page.
+        val after = (afterArgument.value as? StringValue)?.value ?: return DSL.noCondition()
         val json = ObjectMapper().readTree(after)
         val afterValues = json.fields().asSequence().map { it.key to it.value.asText() }.toList()
 
