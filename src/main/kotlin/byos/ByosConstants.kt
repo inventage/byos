@@ -43,6 +43,11 @@ object ByosConstants {
     const val AFTER = "after";
 
     /**
+     * Argument name for specifying the number of rows to skip before the first returned row.
+     */
+    const val OFFSET = "offset";
+
+    /**
      * Argument name for specifying restriction clauses.
      */
     const val WHERE = "where";

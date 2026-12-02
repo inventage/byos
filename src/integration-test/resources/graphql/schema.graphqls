@@ -1,5 +1,5 @@
 type Query {
-    allFilms(limit: Int, after: String, orderBy: [FilmOrder!], distinctOn: [Film_select_column!]): FilmConnection!
+    allFilms(limit: Int, offset: Int, after: String, orderBy: [FilmOrder!], distinctOn: [Film_select_column!]): FilmConnection!
     filmById(where: FilmWhere): Film
     filmByIds(limit: Int, after: String, where: FilmWhere): FilmConnection!
     allActors(orderBy: [ActorOrder!]): [Actor!]!

@@ -834,6 +834,78 @@ internal class ByosApplicationTest {
     }
 
     @Test
+    fun queryWithOffset() {
+        val query = """
+            {
+              allFilms(orderBy: [{film_id: asc}], limit: 2, offset: 2) {
+                edges {
+                  node {
+                    film_id
+                  }
+                }
+                totalCount
+                pageInfo {
+                  hasNextPage
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {
+              "data": {
+                "allFilms": {
+                  "edges": [
+                    { "node": { "film_id": 3 } },
+                    { "node": { "film_id": 4 } }
+                  ],
+                  "totalCount": 1000,
+                  "pageInfo": {
+                    "hasNextPage": true
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun queryWithOffsetOnLastPage() {
+        val query = """
+            {
+              allFilms(orderBy: [{film_id: asc}], limit: 2, offset: 998) {
+                edges {
+                  node {
+                    film_id
+                  }
+                }
+                totalCount
+                pageInfo {
+                  hasNextPage
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {
+              "data": {
+                "allFilms": {
+                  "edges": [
+                    { "node": { "film_id": 999 } },
+                    { "node": { "film_id": 1000 } }
+                  ],
+                  "totalCount": 1000,
+                  "pageInfo": {
+                    "hasNextPage": false
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
     fun queryWithDistinctOn() {
         val query = """
         query {

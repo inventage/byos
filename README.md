@@ -20,6 +20,16 @@ The number of results can be restricted by the `limit` argument.
 query { filmByIds(limit: 3) { edges { node { film_id title } } } }
 ```
 
+### offset
+
+The `offset` argument skips that many rows before the first returned row, so a client can jump to any page. Combine it with `limit` and an `orderBy` that makes the order stable. `totalCount` ignores `offset` and `limit`, and `pageInfo.hasNextPage` takes the skipped rows into account.
+
+```graphql
+query { allFilms(orderBy: [{film_id: asc}], limit: 20, offset: 40) { edges { node { film_id title } } totalCount } }
+```
+
+PostgreSQL still reads the skipped rows, so a large offset is slow. For deep paging through big tables, use the cursor (`after`) instead.
+
 ### where
 
 The result can be restricted to a condition by the `where` argument.
