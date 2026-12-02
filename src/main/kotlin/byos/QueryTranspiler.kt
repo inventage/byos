@@ -272,14 +272,19 @@ class QueryTranspiler(
                 )
             }
 
+        // Omitted variables drop the argument, so everything below only sees literal values.
+        val arguments = relation.arguments.mapNotNull { argument ->
+            ConditionFactory.substituteVariables(argument.value, variables)
+                ?.let { value -> argument.transform { it.value(value) } }
+        }
         val (paginationArgument, otherArguments) =
-            relation.arguments.partition { it.name == ByosConstants.LIMIT }
+            arguments.partition { it.name == ByosConstants.LIMIT }
         val (orderByArgument, otherArguments2) = otherArguments.partition { it.name == ORDER_BY }
         val (afterArgument, otherArguments3) = otherArguments2.partition { it.name == AFTER }
         val (whereArgument, otherArguments4) = otherArguments3.partition { it.name == WHERE }
         val (distinctOnArgument, filterArguments) = otherArguments4.partition { it.name == DISTINCT_ON }
 
-        val distinctOnFields = (ConditionFactory.resolveVariable(distinctOnArgument.firstOrNull()?.value, variables) as? ArrayValue)
+        val distinctOnFields = (distinctOnArgument.firstOrNull()?.value as? ArrayValue)
             ?.values
             ?.mapNotNull { (it as? EnumValue)?.name ?: (it as? StringValue)?.value }
             ?.mapNotNull { outerTable.field(it) }
@@ -290,7 +295,7 @@ class QueryTranspiler(
         val limitValue = ConditionFactory.extractIntValue(paginationArgument.firstOrNull()?.value, variables)?.value
 
         val providedOrderCriteria: Map<org.jooq.Field<*>, String> =
-            (ConditionFactory.resolveVariable(orderByArgument.firstOrNull()?.value, variables) as? ArrayValue)
+            (orderByArgument.firstOrNull()?.value as? ArrayValue)
                 ?.values
                 ?.filterIsInstance<ObjectValue>()
                 ?.flatMap { obj ->
@@ -321,7 +326,7 @@ class QueryTranspiler(
 
         val afterCondition = afterArgument
             .firstOrNull()
-            ?.let { whereCondition.getForAfterArgument(it, variables, orderByFieldsWithDirection, outerTable) }
+            ?.let { whereCondition.getForAfterArgument(it, orderByFieldsWithDirection, outerTable) }
             ?: DSL.noCondition()
 
         val where = whereArgument.map { whereCondition.getForWhere(it, variables, outerTable)}

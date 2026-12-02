@@ -27,7 +27,7 @@ public class ConditionFactory {
             Table<?> table,
             TableAndConditionService tableAndConditionService
     ) {
-        Value value = resolveVariable(whereArgument.getValue(), variables);
+        Value value = substituteVariables(whereArgument.getValue(), variables);
         // An omitted or null optional $where variable means "no filter".
         if (value == null || value instanceof NullValue) {
             return DSL.noCondition();
@@ -35,10 +35,33 @@ public class ConditionFactory {
         return getCondition(getWhereObject(value), variables, table, tableAndConditionService);
     }
 
-    public static Value resolveVariable(Value value, Map<String, JsonNode> variables) {
+    /**
+     * Replaces every variable reference in a value with the variable's value. As in GraphQL, an omitted variable drops
+     * the object field it was used for and becomes null inside a list. Returns null if the value itself is an omitted
+     * variable.
+     */
+    public static Value substituteVariables(Value value, Map<String, JsonNode> variables) {
         if (value instanceof VariableReference) {
             JsonNode node = variables.get(((VariableReference) value).getName());
             return node == null ? null : jsonNodeToValue(node);
+        }
+        if (value instanceof ObjectValue) {
+            ObjectValue.Builder builder = ObjectValue.newObjectValue();
+            for (ObjectField field : ((ObjectValue) value).getObjectFields()) {
+                Value substituted = substituteVariables(field.getValue(), variables);
+                if (substituted != null) {
+                    builder.objectField(ObjectField.newObjectField().name(field.getName()).value(substituted).build());
+                }
+            }
+            return builder.build();
+        }
+        if (value instanceof ArrayValue) {
+            ArrayValue.Builder builder = ArrayValue.newArrayValue();
+            for (Value item : ((ArrayValue) value).getValues()) {
+                Value substituted = substituteVariables(item, variables);
+                builder.value(substituted == null ? NullValue.newNullValue().build() : substituted);
+            }
+            return builder.build();
         }
         return value;
     }
@@ -75,13 +98,22 @@ public class ConditionFactory {
         final String name = objectField.getName();
         switch (name) {
             case CONDITION_AND: {
-                return DSL.and(getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService));
+                List<Condition> conditions = getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService);
+                return conditions == null ? DSL.noCondition() : DSL.and(conditions);
             }
             case CONDITION_OR: {
-                return DSL.or(getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService));
+                List<Condition> conditions = getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService);
+                return conditions == null ? DSL.noCondition() : DSL.or(conditions);
             }
             case CONDITION_NOT: {
-                return DSL.not(getCondition((ObjectValue) resolveVariable(objectField.getValue(), variables), variables, table, tableAndConditionService));
+                Value value = substituteVariables(objectField.getValue(), variables);
+                if (value == null || value instanceof NullValue) {
+                    return DSL.noCondition();
+                }
+                if (!(value instanceof ObjectValue)) {
+                    throw new IllegalArgumentException(name + " expects a condition object, got: " + value);
+                }
+                return DSL.not(getCondition((ObjectValue) value, variables, table, tableAndConditionService));
             }
             default: {
 
@@ -91,7 +123,7 @@ public class ConditionFactory {
                 }
                 // if the name does not match with any columns in the current table and it is is a nested object
                 // (not a scalar)
-                Value nestedValue = resolveVariable(objectField.getValue(), variables);
+                Value nestedValue = substituteVariables(objectField.getValue(), variables);
                 if (tableAndConditionService != null && nestedValue instanceof ObjectValue) {
                     ObjectValue nestedWhere = (ObjectValue) nestedValue;
 
@@ -112,11 +144,14 @@ public class ConditionFactory {
         return DSL.noCondition();
     }
 
+    // Returns null when the list is omitted or null ("no filter"). An empty list comes back empty, as with a literal [].
     private static List<Condition> getConditionList(String operator, Value rawValue, Map<String, JsonNode> variables, Table<?> table, TableAndConditionService tableAndConditionService) {
-        Value value = resolveVariable(rawValue, variables);
+        Value value = substituteVariables(rawValue, variables);
         // GraphQL input coercion: a single object passed where a list is expected counts as a list of one.
         List<Value> items;
-        if (value instanceof ArrayValue) {
+        if (value == null || value instanceof NullValue) {
+            return null;
+        } else if (value instanceof ArrayValue) {
             items = ((ArrayValue) value).getValues();
         } else if (value instanceof ObjectValue) {
             items = List.of(value);
@@ -124,12 +159,12 @@ public class ConditionFactory {
             throw new IllegalArgumentException(operator + " expects a list of conditions, got: " + value);
         }
         return items.stream()
+                .filter(item -> !(item instanceof NullValue))
                 .map(item -> {
-                    Value resolved = resolveVariable(item, variables);
-                    if (!(resolved instanceof ObjectValue)) {
-                        throw new IllegalArgumentException(operator + " expects condition objects, got: " + resolved);
+                    if (!(item instanceof ObjectValue)) {
+                        throw new IllegalArgumentException(operator + " expects condition objects, got: " + item);
                     }
-                    return getCondition((ObjectValue) resolved, variables, table, tableAndConditionService);
+                    return getCondition((ObjectValue) item, variables, table, tableAndConditionService);
                 })
                 .collect(Collectors.toList());
     }
@@ -165,7 +200,10 @@ public class ConditionFactory {
     }
 
     protected static Condition getCondition(Field field, Map<String, JsonNode> variables, Value objectValue) {
-        Value resolved = resolveVariable(objectValue, variables);
+        Value resolved = substituteVariables(objectValue, variables);
+        if (resolved == null || resolved instanceof NullValue) {
+            return DSL.noCondition();
+        }
         if (!(resolved instanceof ObjectValue)) {
             throw new IllegalArgumentException("Handling for value not yet implemented: " + objectValue);
         }
@@ -196,7 +234,7 @@ public class ConditionFactory {
 
             combinedCondition = (combinedCondition == null) ? condition : combinedCondition.and(condition);
         }
-        return combinedCondition;
+        return combinedCondition == null ? DSL.noCondition() : combinedCondition;
     }
 
     public static Object extractValue(Value value, Map<String, JsonNode> variables) {
@@ -212,6 +250,8 @@ public class ConditionFactory {
             return ((ArrayValue) value).getValues().stream().map(v -> extractValue(v, variables)).collect(Collectors.toList());
         } else if (value instanceof ObjectValue) {
             return ((ObjectValue) value).getObjectFields();
+        } else if (value instanceof NullValue) {
+            return null;
         } else if (value instanceof VariableReference) {
             final JsonNode jsonNode = variables.get(((VariableReference) value).getName());
             if (jsonNode != null) {
