@@ -14,7 +14,11 @@ import java.sql.DriverManager
 
 private const val userName = "postgres"
 private const val password = "postgres"
-private const val url = "jdbc:postgresql://localhost:5432/sakila"
+private const val defaultUrl = "jdbc:postgresql://localhost:5432/sakila"
+
+// Integration tests point this at a throwaway container on a random port.
+private val url: String
+    get() = System.getProperty("byos.jdbc.url", defaultUrl)
 
 fun <T> executeJooqQuery(withDsl: (dsl: DSLContext) -> T): T {
     val connection = DriverManager.getConnection(url, userName, password)
