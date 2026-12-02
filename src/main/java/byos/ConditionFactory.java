@@ -27,7 +27,12 @@ public class ConditionFactory {
             Table<?> table,
             TableAndConditionService tableAndConditionService
     ) {
-        return getCondition(getWhereObject(resolveVariable(whereArgument.getValue(), variables)), variables, table, tableAndConditionService);
+        Value value = resolveVariable(whereArgument.getValue(), variables);
+        // An omitted or null optional $where variable means "no filter".
+        if (value == null || value instanceof NullValue) {
+            return DSL.noCondition();
+        }
+        return getCondition(getWhereObject(value), variables, table, tableAndConditionService);
     }
 
     public static Value resolveVariable(Value value, Map<String, JsonNode> variables) {
@@ -70,24 +75,10 @@ public class ConditionFactory {
         final String name = objectField.getName();
         switch (name) {
             case CONDITION_AND: {
-                Value rawValue = objectField.getValue();
-                if (rawValue instanceof VariableReference) {
-                    JsonNode resolved = variables.get(((VariableReference) rawValue).getName());
-                    return DSL.and(List.of(getConditionFromJsonNode(resolved, variables, table, tableAndConditionService)));
-                }
-                return DSL.and(asArrayValue(rawValue).getValues().stream()
-                        .map(value -> resolveToCondition(value, variables, table, tableAndConditionService))
-                        .collect(Collectors.toList()));
+                return DSL.and(getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService));
             }
             case CONDITION_OR: {
-                Value rawValue = objectField.getValue();
-                if (rawValue instanceof VariableReference) {
-                    JsonNode resolved = variables.get(((VariableReference) rawValue).getName());
-                    return DSL.or(List.of(getConditionFromJsonNode(resolved, variables, table, tableAndConditionService)));
-                }
-                return DSL.or(asArrayValue(rawValue).getValues().stream()
-                        .map(value -> resolveToCondition(value, variables, table, tableAndConditionService))
-                        .collect(Collectors.toList()));
+                return DSL.or(getConditionList(name, objectField.getValue(), variables, table, tableAndConditionService));
             }
             case CONDITION_NOT: {
                 return DSL.not(getCondition((ObjectValue) resolveVariable(objectField.getValue(), variables), variables, table, tableAndConditionService));
@@ -121,28 +112,26 @@ public class ConditionFactory {
         return DSL.noCondition();
     }
 
-    private static Condition resolveToCondition(Value value, Map<String, JsonNode> variables, Table<?> table, TableAndConditionService tableAndConditionService) {
-        if (value instanceof ObjectValue) {
-            return getCondition((ObjectValue) value, variables, table, tableAndConditionService);
-        } else if (value instanceof VariableReference) {
-            JsonNode resolved = variables.get(((VariableReference) value).getName());
-            return getConditionFromJsonNode(resolved, variables, table, tableAndConditionService);
+    private static List<Condition> getConditionList(String operator, Value rawValue, Map<String, JsonNode> variables, Table<?> table, TableAndConditionService tableAndConditionService) {
+        Value value = resolveVariable(rawValue, variables);
+        // GraphQL input coercion: a single object passed where a list is expected counts as a list of one.
+        List<Value> items;
+        if (value instanceof ArrayValue) {
+            items = ((ArrayValue) value).getValues();
+        } else if (value instanceof ObjectValue) {
+            items = List.of(value);
+        } else {
+            throw new IllegalArgumentException(operator + " expects a list of conditions, got: " + value);
         }
-        throw new IllegalArgumentException("Unsupported value type in condition array: " + value.getClass());
-    }
-
-    private static Condition getConditionFromJsonNode(JsonNode node, Map<String, JsonNode> variables, Table<?> table, TableAndConditionService tableAndConditionService) {
-        if (node.isObject()) {
-            ObjectValue.Builder builder = ObjectValue.newObjectValue();
-            node.fields().forEachRemaining(entry -> {
-                builder.objectField(ObjectField.newObjectField()
-                        .name(entry.getKey())
-                        .value(jsonNodeToValue(entry.getValue()))
-                        .build());
-            });
-            return getCondition(builder.build(), variables, table, tableAndConditionService);
-        }
-        return DSL.noCondition();
+        return items.stream()
+                .map(item -> {
+                    Value resolved = resolveVariable(item, variables);
+                    if (!(resolved instanceof ObjectValue)) {
+                        throw new IllegalArgumentException(operator + " expects condition objects, got: " + resolved);
+                    }
+                    return getCondition((ObjectValue) resolved, variables, table, tableAndConditionService);
+                })
+                .collect(Collectors.toList());
     }
 
     private static Value jsonNodeToValue(JsonNode node) {
@@ -173,13 +162,6 @@ public class ConditionFactory {
             return NullValue.newNullValue().build();
         }
         throw new IllegalArgumentException("Unsupported JsonNode type: " + node.getNodeType());
-    }
-
-    private static ArrayValue asArrayValue(Value value) {
-        if (value instanceof ArrayValue) {
-            return (ArrayValue) value;
-        }
-        return null;
     }
 
     protected static Condition getCondition(Field field, Map<String, JsonNode> variables, Value objectValue) {

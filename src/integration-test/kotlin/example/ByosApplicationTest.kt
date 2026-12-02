@@ -1074,4 +1074,50 @@ internal class ByosApplicationTest {
         val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
         assertJsonEquals(withInline, withVariables)
     }
+    @Test
+    fun queryWithVariableOrList() {
+        val variableQuery = """
+            query FilmList(${'$'}conditions: [FilmWhere!]) {
+              filmByIds(where: { _or: ${'$'}conditions }, limit: 5) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "conditions" to objectMapper.readTree("""[ { "title": { "_ilike": "%ACADEMY%" } }, { "title": { "_ilike": "%ACE%" } } ]""")
+        )
+        val inlineQuery = """
+            query {
+              filmByIds(where: { _or: [ { title: { _ilike: "%ACADEMY%" } }, { title: { _ilike: "%ACE%" } } ] }, limit: 5) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithOmittedWhereVariable() {
+        val variableQuery = """
+            query FilmList(${'$'}where: FilmWhere) {
+              filmByIds(where: ${'$'}where, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val inlineQuery = """
+            query {
+              filmByIds(limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", emptyMap()))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
 }
