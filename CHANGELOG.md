@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A connection that selects only `totalCount` and/or `pageInfo` (no `edges`), e.g. `{ allFilms { totalCount } }`,
   was treated as a plain table and failed. Connections are now recognized from the schema type, not from a selected `edges` field.
+  Fields selected through fragments are resolved on the connection, `edges` and `pageInfo`, and `__typename` is answered
+  on all three ([#5](https://github.com/inventage/byos/issues/5)).
 
 ### Added
 
