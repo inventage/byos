@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 1.0.3-[Unreleased]
 
+### Fixed
+
+- A connection that selects only `totalCount` and/or `pageInfo` (no `edges`), e.g. `{ allFilms { totalCount } }`,
+  was treated as a plain table and failed. Connections are now recognized from the schema type, not from a selected `edges` field.
+
 ### Added
 
 - `offset` argument, to skip rows before the first returned row and jump to any page.

@@ -1020,4 +1020,103 @@ internal class ByosApplicationTest {
         """.trimIndent()
         assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
     }
+
+    @Test
+    fun connectionWithOnlyTotalCount() {
+        val query = """
+            query {
+              allFilms {
+                totalCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"totalCount":1000}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyTotalCount_severalRows() {
+        val query = """
+            query {
+              filmByIds(where: {film_id: {_in: [1,2]}}) {
+                totalCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"filmByIds":{"totalCount":2}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyTotalCount_noRows() {
+        val query = """
+            query {
+              filmByIds(where: {film_id: {_eq: -1}}) {
+                totalCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"filmByIds":{"totalCount":0}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun nestedConnectionWithOnlyTotalCount() {
+        val query = """
+            query {
+              actorById(where: {actor_id: {_eq: 1}}) {
+                actor_id
+                films {
+                  totalCount
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"actorById":{"actor_id":1,"films":{"totalCount":19}}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyPageInfo() {
+        val query = """
+            query {
+              allFilms(limit: 2) {
+                totalCount
+                pageInfo {
+                  hasNextPage
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"totalCount":1000,"pageInfo":{"hasNextPage":true}}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyTotalCountViaFragment() {
+        val query = """
+            fragment FilmConnectionCount on FilmConnection {
+              totalCount
+            }
+            query {
+              allFilms {
+                ...FilmConnectionCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"totalCount":1000}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
 }
