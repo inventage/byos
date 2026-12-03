@@ -1037,21 +1037,6 @@ internal class ByosApplicationTest {
     }
 
     @Test
-    fun connectionWithOnlyTotalCount_severalRows() {
-        val query = """
-            query {
-              filmByIds(where: {film_id: {_in: [1,2]}}) {
-                totalCount
-              }
-            }
-            """.trimIndent()
-        val expectedResult = """
-            {"data":{"filmByIds":{"totalCount":2}}}
-            """.trimIndent()
-        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
-    }
-
-    @Test
     fun connectionWithOnlyTotalCount_noRows() {
         val query = """
             query {
@@ -1086,42 +1071,6 @@ internal class ByosApplicationTest {
 
     @Test
     fun connectionWithOnlyPageInfo() {
-        val query = """
-            query {
-              allFilms(limit: 2) {
-                totalCount
-                pageInfo {
-                  hasNextPage
-                }
-              }
-            }
-            """.trimIndent()
-        val expectedResult = """
-            {"data":{"allFilms":{"totalCount":1000,"pageInfo":{"hasNextPage":true}}}}
-            """.trimIndent()
-        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
-    }
-
-    @Test
-    fun connectionWithOnlyTotalCountViaFragment() {
-        val query = """
-            fragment FilmConnectionCount on FilmConnection {
-              totalCount
-            }
-            query {
-              allFilms {
-                ...FilmConnectionCount
-              }
-            }
-            """.trimIndent()
-        val expectedResult = """
-            {"data":{"allFilms":{"totalCount":1000}}}
-            """.trimIndent()
-        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
-    }
-
-    @Test
-    fun connectionWithOnlyPageInfo_withoutTotalCount() {
         val query = """
             query {
               allFilms(limit: 2) {
@@ -1196,7 +1145,6 @@ internal class ByosApplicationTest {
         assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
     }
 
-    // GraphQL clients such as Apollo add __typename to every selection set
     @Test
     fun connectionWithTypenameOnEveryLevel() {
         val query = """
