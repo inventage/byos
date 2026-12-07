@@ -272,8 +272,13 @@ class QueryTranspiler(
                 )
             }
 
+        // Omitted variables drop the argument, so everything below only sees literal values.
+        val arguments = relation.arguments.mapNotNull { argument ->
+            ConditionFactory.substituteVariables(argument.value, variables)
+                ?.let { value -> argument.transform { it.value(value) } }
+        }
         val (paginationArgument, otherArguments) =
-            relation.arguments.partition { it.name == ByosConstants.LIMIT }
+            arguments.partition { it.name == ByosConstants.LIMIT }
         val (orderByArgument, otherArguments2) = otherArguments.partition { it.name == ORDER_BY }
         val (afterArgument, otherArguments3) = otherArguments2.partition { it.name == AFTER }
         val (whereArgument, otherArguments4) = otherArguments3.partition { it.name == WHERE }
@@ -281,7 +286,7 @@ class QueryTranspiler(
 
         val distinctOnFields = (distinctOnArgument.firstOrNull()?.value as? ArrayValue)
             ?.values
-            ?.mapNotNull { (it as? EnumValue)?.name }
+            ?.mapNotNull { (it as? EnumValue)?.name ?: (it as? StringValue)?.value }
             ?.mapNotNull { outerTable.field(it) }
             .orEmpty()
 
@@ -296,7 +301,7 @@ class QueryTranspiler(
                 ?.flatMap { obj ->
                     obj.objectFields.mapNotNull { field ->
                         val column = outerTable.field(field.name)
-                        val direction = (field.value as? EnumValue)?.name
+                        val direction = (field.value as? EnumValue)?.name ?: (field.value as? StringValue)?.value
                         if (column != null && direction != null) column to direction else null
                     }
                 }

@@ -1,7 +1,13 @@
 package example
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import db.jooq.generated.tables.Film.FILM
 import graphql.parser.Parser
+import org.jooq.Record
+import org.jooq.Table
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -942,10 +948,423 @@ internal class ByosApplicationTest {
                   "film_id": 1,
                   "title": "ACADEMY DINOSAUR"
                 }
-              }  
-            }    
-        
+              }
+            }
+
         """.trimIndent()
         assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun queryWithVariableWhere() {
+        val variableQuery = """
+            query FilmList(${'$'}where: FilmWhere) {
+              filmByIds(where: ${'$'}where, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "where" to objectMapper.readTree("""{ "_or": [ { "title": { "_ilike": "%ACADEMY%" } }, { "title": { "_ilike": "%ACE%" } } ] }""")
+        )
+        val inlineQuery = """
+            query {
+              filmByIds(where: { _or: [ { title: { _ilike: "%ACADEMY%" } }, { title: { _ilike: "%ACE%" } } ] }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithVariableOrderBy() {
+        val variableQuery = """
+            query FilmList(${'$'}orderBy: [FilmOrder!]) {
+              allFilms(orderBy: ${'$'}orderBy, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "orderBy" to objectMapper.readTree("""[ { "title": "asc" } ]""")
+        )
+        val inlineQuery = """
+            query {
+              allFilms(orderBy: [{ title: asc }], limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithVariableNot() {
+        val variableQuery = """
+            query FilmList(${'$'}not: FilmWhere) {
+              filmByIds(where: { _not: ${'$'}not }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "not" to objectMapper.readTree("""{ "title": { "_ilike": "%ACADEMY%" } }""")
+        )
+        val inlineQuery = """
+            query {
+              filmByIds(where: { _not: { title: { _ilike: "%ACADEMY%" } } }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithVariableColumnComparison() {
+        val variableQuery = """
+            query FilmList(${'$'}titleCmp: String_comparison_exp) {
+              filmByIds(where: { title: ${'$'}titleCmp }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "titleCmp" to objectMapper.readTree("""{ "_ilike": "%ACADEMY%" }""")
+        )
+        val inlineQuery = """
+            query {
+              filmByIds(where: { title: { _ilike: "%ACADEMY%" } }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithVariableDistinctOn() {
+        val variableQuery = """
+            query FilmList(${'$'}distinctOn: [Film_select_column!], ${'$'}orderBy: [FilmOrder!]) {
+              allFilms(distinctOn: ${'$'}distinctOn, orderBy: ${'$'}orderBy, limit: 3) {
+                edges { node { title release_year } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "distinctOn" to objectMapper.readTree("""[ "title" ]"""),
+            "orderBy" to objectMapper.readTree("""[ { "title": "asc" } ]""")
+        )
+        val inlineQuery = """
+            query {
+              allFilms(distinctOn: [title], orderBy: [{ title: asc }], limit: 3) {
+                edges { node { title release_year } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+    @Test
+    fun queryWithVariableOrList() {
+        val variableQuery = """
+            query FilmList(${'$'}conditions: [FilmWhere!]) {
+              filmByIds(where: { _or: ${'$'}conditions }, limit: 5) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val variables = mapOf(
+            "conditions" to objectMapper.readTree("""[ { "title": { "_ilike": "%ACADEMY%" } }, { "title": { "_ilike": "%ACE%" } } ]""")
+        )
+        val inlineQuery = """
+            query {
+              filmByIds(where: { _or: [ { title: { _ilike: "%ACADEMY%" } }, { title: { _ilike: "%ACE%" } } ] }, limit: 5) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", variables))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithOmittedWhereVariable() {
+        val variableQuery = """
+            query FilmList(${'$'}where: FilmWhere) {
+              filmByIds(where: ${'$'}where, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val inlineQuery = """
+            query {
+              filmByIds(limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        val withVariables = graphQLService.executeGraphQLQuery(RequestInfo(parser.parseDocument(variableQuery), "FilmList", emptyMap()))
+        val withInline = graphQLService.executeGraphQLQuery(inlineQuery)
+        assertJsonEquals(withInline, withVariables)
+    }
+
+    @Test
+    fun queryWithVariableDefaultValues() {
+        val variableQuery = """
+            query FilmList(${'$'}where: FilmWhere = { title: { _ilike: "%ACE%" } }, ${'$'}limit: Int = 2) {
+              filmByIds(where: ${'$'}where, limit: ${'$'}limit) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val inlineQuery = """
+            query {
+              filmByIds(where: { title: { _ilike: "%ACE%" } }, limit: 2) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        assertJsonEquals(graphQLService.executeGraphQLQuery(inlineQuery), executeWithVariables(variableQuery))
+    }
+
+    @Test
+    fun queryWithOmittedRequiredVariableIsRejected() {
+        val query = """
+            query FilmList(${'$'}where: FilmWhere!) {
+              filmByIds(where: ${'$'}where, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        assertVariablesRejected(executeWithVariables(query), "where")
+    }
+
+    @Test
+    fun queryWithUnknownFieldInVariableIsRejected() {
+        val query = """
+            query FilmList(${'$'}where: FilmWhere) {
+              filmByIds(where: ${'$'}where, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        assertVariablesRejected(executeWithVariables(query, "where" to """{ "titel": { "_ilike": "%ACADEMY%" } }"""), "titel")
+    }
+
+    @Test
+    fun queryWithInvalidEnumVariableIsRejected() {
+        val query = """
+            query FilmList(${'$'}dir: orderByDirection) {
+              allFilms(orderBy: [{ title: ${'$'}dir }], limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+
+        assertVariablesRejected(executeWithVariables(query, "dir" to "\"DESC\""), "DESC")
+    }
+
+    @Test
+    fun queryWithVariablesInsideOrderByList() {
+        val inlineQuery = """
+            query {
+              allFilms(orderBy: [{ title: desc }], limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val expected = graphQLService.executeGraphQLQuery(inlineQuery)
+
+        val directionVariable = """
+            query FilmList(${'$'}dir: orderByDirection) {
+              allFilms(orderBy: [{ title: ${'$'}dir }], limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        assertJsonEquals(expected, executeWithVariables(directionVariable, "dir" to "\"desc\""))
+
+        val itemVariable = """
+            query FilmList(${'$'}order: FilmOrder!) {
+              allFilms(orderBy: [${'$'}order], limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        assertJsonEquals(expected, executeWithVariables(itemVariable, "order" to """{ "title": "desc" }"""))
+
+        // A single object for a list variable counts as a list of one.
+        val listVariable = """
+            query FilmList(${'$'}orderBy: [FilmOrder!]) {
+              allFilms(orderBy: ${'$'}orderBy, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        assertJsonEquals(expected, executeWithVariables(listVariable, "orderBy" to """{ "title": "desc" }"""))
+    }
+
+    @Test
+    fun queryWithVariablesInsideDistinctOn() {
+        // Every Sakila film is from 2006, so DISTINCT ON release_year leaves a single row.
+        val inlineQuery = """
+            query {
+              allFilms(distinctOn: [release_year], orderBy: [{ release_year: asc }], limit: 3) {
+                edges { node { release_year } }
+              }
+            }
+        """.trimIndent()
+        val expected = graphQLService.executeGraphQLQuery(inlineQuery)
+
+        val itemVariable = """
+            query FilmList(${'$'}column: Film_select_column!) {
+              allFilms(distinctOn: [${'$'}column], orderBy: [{ release_year: asc }], limit: 3) {
+                edges { node { release_year } }
+              }
+            }
+        """.trimIndent()
+        assertJsonEquals(expected, executeWithVariables(itemVariable, "column" to "\"release_year\""))
+
+        val listVariable = """
+            query FilmList(${'$'}distinctOn: [Film_select_column!]) {
+              allFilms(distinctOn: ${'$'}distinctOn, orderBy: [{ release_year: asc }], limit: 3) {
+                edges { node { release_year } }
+              }
+            }
+        """.trimIndent()
+        assertJsonEquals(expected, executeWithVariables(listVariable, "distinctOn" to "\"release_year\""))
+    }
+
+    @Test
+    fun queryWithOmittedOrNullNestedVariables() {
+        val variableQuery = """
+            query FilmList(${'$'}not: FilmWhere, ${'$'}titleCmp: String_comparison_exp, ${'$'}conditions: [FilmWhere!]) {
+              filmByIds(where: { _not: ${'$'}not, title: ${'$'}titleCmp, _and: ${'$'}conditions, film_id: { _gt: 10 } }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val inlineQuery = """
+            query {
+              filmByIds(where: { film_id: { _gt: 10 } }, limit: 3) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val expected = graphQLService.executeGraphQLQuery(inlineQuery)
+
+        assertJsonEquals(expected, executeWithVariables(variableQuery))
+        assertJsonEquals(
+            expected,
+            executeWithVariables(variableQuery, "not" to "null", "titleCmp" to "null", "conditions" to "null")
+        )
+    }
+
+    @Test
+    fun queryWithOmittedOrNullAfterVariable() {
+        val variableQuery = """
+            query FilmList(${'$'}after: String) {
+              allFilms(after: ${'$'}after, limit: 2) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val inlineQuery = """
+            query {
+              allFilms(limit: 2) {
+                edges { node { film_id title } }
+              }
+            }
+        """.trimIndent()
+        val expected = graphQLService.executeGraphQLQuery(inlineQuery)
+
+        assertJsonEquals(expected, executeWithVariables(variableQuery))
+        assertJsonEquals(expected, executeWithVariables(variableQuery, "after" to "null"))
+    }
+
+    @Test
+    fun queryWithDateTimeInsideWhereVariable() {
+        val query = """
+            query Films(${'$'}where: FilmWhere!) {
+              filmByIds(where: ${'$'}where, limit: 1) { edges { node { title } } }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACADEMY DINOSAUR"}}]}}}"""
+        val variables = """{"where":{"last_update":{"_gte":"2006-01-01T00:00:00Z"}}}"""
+        // DateTime filters are generated for timestamp with time zone, unlike Sakila's last_update column.
+        val filmWithTimestamp = DSL.select(
+            FILM.FILM_ID, FILM.TITLE, FILM.LAST_UPDATE.cast(SQLDataType.OFFSETDATETIME).`as`("last_update"),
+        ).from(FILM).asTable("film_with_timestamp")
+        assertJsonEquals(expected, executeProductionQuery(query, variables, filmWithTimestamp))
+        assertJsonEquals(
+            """{"data":{"filmByIds":{"edges":[]}}}""",
+            executeProductionQuery(query, variables.replace("2006-01-01", "2007-01-01"), filmWithTimestamp),
+        )
+    }
+
+    @Test
+    fun queryWithExactNumericVariables() {
+        val query = """
+            query Films(${'$'}min: BigDecimal!, ${'$'}max: BigInteger!) {
+              filmByIds(where: { rental_rate: { _gt: ${'$'}min, _lt: ${'$'}max } }, limit: 1) {
+                edges { node { title } }
+              }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACADEMY DINOSAUR"}}]}}}"""
+        // The first film costs 0.99: rounding min to a double or narrowing max to a long would exclude it.
+        val variables = """{"min":0.989999999999999999999,"max":9223372036854775808}"""
+        assertJsonEquals(expected, executeProductionQuery(query, variables))
+    }
+
+    @Test
+    fun queryWithNullComparisonOperandKeepsOtherComparisons() {
+        val query = """
+            query Films(${'$'}pattern: String) {
+              filmByIds(where: { title: { _like: "ACE%", _ilike: ${'$'}pattern } }, limit: 1) {
+                edges { node { title } }
+              }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACE GOLDFINGER"}}]}}}"""
+        assertJsonEquals(expected, executeProductionQuery(query, "{}"))
+        assertJsonEquals(expected, executeProductionQuery(query, """{"pattern":null}"""))
+    }
+
+    private fun executeProductionQuery(query: String, variables: String, table: Table<out Record>? = null): String =
+        graphQLService.executeProductionQuery("""{"query":${objectMapper.writeValueAsString(query)},"variables":$variables}""", table)
+
+    private fun executeWithVariables(query: String, vararg variables: Pair<String, String>): String =
+        graphQLService.executeGraphQLQuery(
+            RequestInfo(parser.parseDocument(query), null, variables.associate { (name, json) -> name to objectMapper.readTree(json) })
+        )
+
+    private fun assertVariablesRejected(response: String, expectedInMessage: String) {
+        val json = objectMapper.readTree(response)
+        assertTrue(json["data"].isNull, response)
+        val messages = json["errors"].map { it["message"].asText() }
+        assertTrue(messages.any { expectedInMessage in it }, response)
     }
 }

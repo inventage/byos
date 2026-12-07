@@ -5,9 +5,11 @@ import byos.ByosConstants.GRAPHQL_OPERATION_QUERY
 import byos.ByosConstants.GRAPHQL_RESULT_DATA
 import byos.ByosConstants.GRAPHQL_RESULT_ERRORS
 import byos.ByosConstants.GRAPHQL_VARIABLES
+import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import graphql.GraphQL
+import graphql.GraphQLException
 import graphql.introspection.IntrospectionQuery
 import graphql.language.Document
 import graphql.language.FragmentDefinition
@@ -31,7 +33,7 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
     private val introspectionQuery = "IntrospectionQuery"
     private val locale = Locale.ENGLISH
 
-    private val jsonObjectMapper = ObjectMapper()
+    private val jsonObjectMapper = ObjectMapper().enable(USE_BIG_DECIMAL_FOR_FLOATS)
 
     private val schemaValidator = Validator()
 
@@ -66,7 +68,7 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
     }
 
     fun executeGraphQLQuery(requestInfo: RequestInfo): String {
-        val (document, operationName, _) = requestInfo // TODO support variables
+        val (document, operationName, rawVariables) = requestInfo
 
         val errors = schemaValidator.validateDocument(schema, document, locale)
         if (errors.isNotEmpty()) {
@@ -84,12 +86,20 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
             return jsonObjectMapper.writeValueAsString(result.toSpecification())
         }
 
+        val variables = try {
+            coerceVariables(schema, ast, rawVariables, locale)
+        } catch (e: GraphQLException) {
+            return jsonObjectMapper.writeValueAsString(
+                    mapOf(GRAPHQL_RESULT_DATA to null, GRAPHQL_RESULT_ERRORS to listOf(e.toErrorSpecification()))
+            )
+        }
+
         val fragments = document.definitions.filterIsInstance<FragmentDefinition>()
 
         val queryTrees = queryTranspiler.buildInternalQueryTrees(ast, fragments)
         val results =
             queryTrees.map { tree -> run {}
-                val queryPart = queryTranspiler.resolveInternalQueryTree(tree, requestInfo.variables)
+                val queryPart = queryTranspiler.resolveInternalQueryTree(tree, variables)
             val sqlString = jooq.renderInlined(DSL.select(queryPart))
             jooq.fetch(sqlString)
             }
