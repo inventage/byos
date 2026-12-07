@@ -38,6 +38,7 @@ dependencies {
     implementation("com.graphql-java:graphql-java:21.5")
 
     testImplementation(kotlin("test"))
+    testImplementation("com.graphql-java:graphql-java-extended-scalars:21.0")
     testImplementation("org.springframework.boot:spring-boot-starter-graphql")
     testImplementation("org.springframework.boot:spring-boot-starter-web")
     testImplementation("org.springframework.boot:spring-boot-starter-test")

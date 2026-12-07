@@ -172,10 +172,10 @@ public class ConditionFactory {
     private static Value jsonNodeToValue(JsonNode node) {
         if (node.isTextual()) {
             return StringValue.newStringValue(node.asText()).build();
-        } else if (node.isInt() || node.isLong()) {
-            return IntValue.newIntValue(BigInteger.valueOf(node.asLong())).build();
-        } else if (node.isFloat() || node.isDouble()) {
-            return FloatValue.newFloatValue(BigDecimal.valueOf(node.asDouble())).build();
+        } else if (node.isIntegralNumber()) {
+            return IntValue.newIntValue(node.bigIntegerValue()).build();
+        } else if (node.isFloatingPointNumber()) {
+            return FloatValue.newFloatValue(node.decimalValue()).build();
         } else if (node.isBoolean()) {
             return BooleanValue.newBooleanValue(node.asBoolean()).build();
         } else if (node.isArray()) {
@@ -213,7 +213,10 @@ public class ConditionFactory {
 
         for (ObjectField objectField : objectFields) {
             Object value = extractValue(objectField.getValue(), variables);
-            StringComparisonOperator.valueOf(objectField.getName());
+            // Ignore null operands like omitted operands. Use _is_null to test SQL NULL.
+            if (value == null) {
+                continue;
+            }
             Condition condition = switch (StringComparisonOperator.valueOf(objectField.getName())) {
                 case _eq -> field.eq(value);
                 case _neq -> field.ne(value);

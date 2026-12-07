@@ -5,6 +5,7 @@ import byos.ByosConstants.GRAPHQL_OPERATION_QUERY
 import byos.ByosConstants.GRAPHQL_RESULT_DATA
 import byos.ByosConstants.GRAPHQL_RESULT_ERRORS
 import byos.ByosConstants.GRAPHQL_VARIABLES
+import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import graphql.GraphQL
@@ -32,7 +33,7 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
     private val introspectionQuery = "IntrospectionQuery"
     private val locale = Locale.ENGLISH
 
-    private val jsonObjectMapper = ObjectMapper()
+    private val jsonObjectMapper = ObjectMapper().enable(USE_BIG_DECIMAL_FOR_FLOATS)
 
     private val schemaValidator = Validator()
 

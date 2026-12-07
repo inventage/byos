@@ -1,3 +1,7 @@
+scalar DateTime
+scalar BigDecimal
+scalar BigInteger
+
 type Query {
     allFilms(limit: Int, after: String, orderBy: [FilmOrder!], distinctOn: [Film_select_column!]): FilmConnection!
     filmById(where: FilmWhere): Film
@@ -49,9 +53,20 @@ enum Film_select_column {
 input FilmWhere {
     film_id: Int_comparison_exp
     title: String_comparison_exp
+    last_update: TimestampComparison
+    rental_rate: RentalRateComparison
     _and: [FilmWhere!]
     _not: FilmWhere
     _or: [FilmWhere!]
+}
+
+input TimestampComparison {
+    _gte: DateTime
+}
+
+input RentalRateComparison {
+    _gt: BigDecimal
+    _lt: BigInteger
 }
 
 input OrderFilmsBy {

@@ -1,5 +1,6 @@
 package byos
 
+import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.NullNode
@@ -7,12 +8,19 @@ import graphql.GraphQLContext
 import graphql.GraphQLError
 import graphql.GraphQLException
 import graphql.execution.RawVariables
+import graphql.execution.TypeFromAST
 import graphql.execution.ValuesResolver
 import graphql.language.OperationDefinition
+import graphql.schema.GraphQLEnumType
+import graphql.schema.GraphQLInputObjectType
+import graphql.schema.GraphQLList
+import graphql.schema.GraphQLNonNull
+import graphql.schema.GraphQLScalarType
 import graphql.schema.GraphQLSchema
+import graphql.schema.GraphQLType
 import java.util.Locale
 
-private val objectMapper = ObjectMapper()
+private val objectMapper = ObjectMapper().enable(USE_BIG_DECIMAL_FOR_FLOATS)
 
 /**
  * Checks the request's variables against the operation's variable definitions, the way a GraphQL server does before
@@ -30,17 +38,39 @@ fun coerceVariables(
     variables: Map<String, JsonNode>,
     locale: Locale = Locale.ENGLISH,
 ): Map<String, JsonNode> {
+    val context = GraphQLContext.getDefault()
     val raw = RawVariables.of(variables.mapValues { (_, value) -> objectMapper.convertValue(value, Any::class.java) })
     // ValuesResolver is marked @Internal in graphql-java, but it is the same coercion GraphQL.execute uses.
     val coerced = ValuesResolver.coerceVariableValues(
         schema,
         operation.variableDefinitions,
         raw,
-        GraphQLContext.getDefault(),
+        context,
         locale,
     )
-    return coerced.toMap().mapValues { (_, value) ->
-        value?.let { objectMapper.valueToTree<JsonNode>(it) } ?: NullNode.instance
+    val types = operation.variableDefinitions.associate { it.name to TypeFromAST.getTypeFromAST(schema, it.type) }
+    return coerced.toMap().mapValues { (name, value) ->
+        toJson(value, types.getValue(name), context, locale)
+    }
+}
+
+// Coercion can yield non-JSON objects (e.g. OffsetDateTime). The scalar knows their external representation.
+private fun toJson(value: Any?, type: GraphQLType, context: GraphQLContext, locale: Locale): JsonNode {
+    if (value == null) return NullNode.instance
+    return when (type) {
+        is GraphQLNonNull -> toJson(value, type.wrappedType, context, locale)
+        is GraphQLList -> objectMapper.createArrayNode().apply {
+            (value as List<*>).forEach { add(toJson(it, type.wrappedType, context, locale)) }
+        }
+        is GraphQLInputObjectType -> objectMapper.createObjectNode().apply {
+            (value as Map<*, *>).forEach { (key, fieldValue) ->
+                val name = key as String
+                set<JsonNode>(name, toJson(fieldValue, type.getFieldDefinition(name).type, context, locale))
+            }
+        }
+        is GraphQLScalarType -> objectMapper.valueToTree(type.coercing.serialize(value, context, locale))
+        is GraphQLEnumType -> objectMapper.valueToTree(type.serialize(value, context, locale))
+        else -> error("Unsupported variable type: $type")
     }
 }
 

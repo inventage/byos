@@ -1,7 +1,12 @@
 package example
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import db.jooq.generated.tables.Film.FILM
 import graphql.parser.Parser
+import org.jooq.Record
+import org.jooq.Table
+import org.jooq.impl.DSL
+import org.jooq.impl.SQLDataType
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -1298,6 +1303,58 @@ internal class ByosApplicationTest {
         assertJsonEquals(expected, executeWithVariables(variableQuery))
         assertJsonEquals(expected, executeWithVariables(variableQuery, "after" to "null"))
     }
+
+    @Test
+    fun queryWithDateTimeInsideWhereVariable() {
+        val query = """
+            query Films(${'$'}where: FilmWhere!) {
+              filmByIds(where: ${'$'}where, limit: 1) { edges { node { title } } }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACADEMY DINOSAUR"}}]}}}"""
+        val variables = """{"where":{"last_update":{"_gte":"2006-01-01T00:00:00Z"}}}"""
+        // DateTime filters are generated for timestamp with time zone, unlike Sakila's last_update column.
+        val filmWithTimestamp = DSL.select(
+            FILM.FILM_ID, FILM.TITLE, FILM.LAST_UPDATE.cast(SQLDataType.OFFSETDATETIME).`as`("last_update"),
+        ).from(FILM).asTable("film_with_timestamp")
+        assertJsonEquals(expected, executeProductionQuery(query, variables, filmWithTimestamp))
+        assertJsonEquals(
+            """{"data":{"filmByIds":{"edges":[]}}}""",
+            executeProductionQuery(query, variables.replace("2006-01-01", "2007-01-01"), filmWithTimestamp),
+        )
+    }
+
+    @Test
+    fun queryWithExactNumericVariables() {
+        val query = """
+            query Films(${'$'}min: BigDecimal!, ${'$'}max: BigInteger!) {
+              filmByIds(where: { rental_rate: { _gt: ${'$'}min, _lt: ${'$'}max } }, limit: 1) {
+                edges { node { title } }
+              }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACADEMY DINOSAUR"}}]}}}"""
+        // The first film costs 0.99: rounding min to a double or narrowing max to a long would exclude it.
+        val variables = """{"min":0.989999999999999999999,"max":9223372036854775808}"""
+        assertJsonEquals(expected, executeProductionQuery(query, variables))
+    }
+
+    @Test
+    fun queryWithNullComparisonOperandKeepsOtherComparisons() {
+        val query = """
+            query Films(${'$'}pattern: String) {
+              filmByIds(where: { title: { _like: "ACE%", _ilike: ${'$'}pattern } }, limit: 1) {
+                edges { node { title } }
+              }
+            }
+        """.trimIndent()
+        val expected = """{"data":{"filmByIds":{"edges":[{"node":{"title":"ACE GOLDFINGER"}}]}}}"""
+        assertJsonEquals(expected, executeProductionQuery(query, "{}"))
+        assertJsonEquals(expected, executeProductionQuery(query, """{"pattern":null}"""))
+    }
+
+    private fun executeProductionQuery(query: String, variables: String, table: Table<out Record>? = null): String =
+        graphQLService.executeProductionQuery("""{"query":${objectMapper.writeValueAsString(query)},"variables":$variables}""", table)
 
     private fun executeWithVariables(query: String, vararg variables: Pair<String, String>): String =
         graphQLService.executeGraphQLQuery(
