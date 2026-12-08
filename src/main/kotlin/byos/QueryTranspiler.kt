@@ -7,7 +7,9 @@ import byos.ByosConstants.WHERE
 import byos.ByosConstants.DISTINCT_ON
 import com.fasterxml.jackson.databind.JsonNode
 import graphql.language.*
+import graphql.schema.GraphQLObjectType
 import graphql.schema.GraphQLSchema
+import graphql.schema.GraphQLTypeUtil
 import org.jooq.Condition
 import org.jooq.JSON
 import org.jooq.impl.DSL
@@ -32,9 +34,14 @@ data class FieldTypeInfo(val graphQLTypeName: String, val isList: Boolean) {
 }
 
 data class ConnectionInfo(
-    // currently only supports one edge and node per connection
-    val edgesGraphQLAlias: String,
-    val nodeGraphQLAlias: String,
+    val graphQLTypeName: String,
+    val typenameGraphQLAliases: List<String>,
+    // Null when the query selects no `edges` (only totalCount, pageInfo or __typename).
+    // At most one `edges` and one `node` selection per connection is supported.
+    val edgesGraphQLAlias: String?,
+    val edgeGraphQLTypeName: String,
+    val edgeTypenameGraphQLAliases: List<String>,
+    val nodeGraphQLAlias: String?,
     val cursorGraphQLAliases: List<String>,
     val totalCountGraphQLAliases: List<String>,
     val pageInfos: List<PageInfo>
@@ -42,6 +49,8 @@ data class ConnectionInfo(
 
 data class PageInfo(
     val graphQLAlias: String,
+    val graphQLTypeName: String,
+    val typenameGraphQLAliases: List<String>,
     val hasNextPageGraphQlAliases: List<String>,
     val endCursorGraphQlAliases: List<String>,
 )
@@ -99,107 +108,8 @@ class QueryTranspiler(
                     )
                 }
 
-                subSelectionSet.selections.any { it is Field && it.name == "edges" } -> {
-                    val edgesSelection =
-                        subSelectionSet.selections.filterIsInstance<Field>().single {
-                            it.name == "edges"
-                        }
-                    val nodeSelection =
-                        edgesSelection.selectionSet!!.selections.filterIsInstance<Field>()
-                            .single { it.name == "node" }
-                    val nodeSubSelectionSet = nodeSelection.selectionSet
-                    val pageInfoSelections =
-                        subSelectionSet.selections.filterIsInstance<Field>().filter {
-                            it.name == "pageInfo"
-                        }
-
-                    val queryTypeInfo =
-                        getFieldTypeInfo(schema, selection.name, parentGraphQlTypeName)
-                    val edgesTypeInfo =
-                        getFieldTypeInfo(
-                            schema,
-                            edgesSelection.name,
-                            queryTypeInfo.graphQLTypeName
-                        )
-                    val nodeTypeInfo =
-                        getFieldTypeInfo(
-                            schema,
-                            nodeSelection.name,
-                            edgesTypeInfo.graphQLTypeName
-                        )
-
-                    InternalQueryNode.Relation(
-                        graphQLFieldName = selection.name,
-                        graphQLAlias = selection.alias ?: selection.name,
-                        sqlAlias = nodeTypeInfo.relationName,
-                        fieldTypeInfo = nodeTypeInfo,
-                        children =
-                        getChildrenFromSelectionSet(
-                            nodeSubSelectionSet,
-                            fragments,
-                            counter,
-                            nodeTypeInfo.graphQLTypeName
-                        ),
-                        arguments = selection.arguments,
-                        connectionInfo =
-                        ConnectionInfo(
-                            edgesGraphQLAlias = edgesSelection.alias
-                                ?: edgesSelection.name,
-                            nodeGraphQLAlias = nodeSelection.alias
-                                ?: nodeSelection.name,
-                            cursorGraphQLAliases =
-                            edgesSelection.selectionSet!!
-                                .selections
-                                .filterIsInstance<Field>()
-                                .filter { it.name == ByosConstants.CURSOR }
-                                .map { it.alias ?: it.name },
-                            totalCountGraphQLAliases =
-                            subSelectionSet
-                                .selections
-                                .filterIsInstance<Field>()
-                                .filter { it.name == "totalCount" }
-                                .map { it.alias ?: it.name },
-                            pageInfos =
-                            pageInfoSelections.map { pageInfoSelection
-                                ->
-                                val pageInfoSelectionSet =
-                                    pageInfoSelection.selectionSet
-                                PageInfo(
-                                    graphQLAlias =
-                                    pageInfoSelection.alias
-                                        ?: pageInfoSelection
-                                            .name,
-                                    hasNextPageGraphQlAliases =
-                                    pageInfoSelectionSet!!
-                                        .selections
-                                        .filterIsInstance<
-                                                Field>()
-                                        .filter {
-                                            it.name ==
-                                                    "hasNextPage"
-                                        }
-                                        .map {
-                                            it.alias
-                                                ?: it.name
-                                        },
-                                    endCursorGraphQlAliases =
-                                    pageInfoSelectionSet
-                                        .selections
-                                        .filterIsInstance<
-                                                Field>()
-                                        .filter {
-                                            it.name ==
-                                                    "endCursor"
-                                        }
-                                        .map {
-                                            it.alias
-                                                ?: it.name
-                                        },
-                                )
-                            }
-                        )
-                    )
-                }
+                isConnection(getFieldTypeInfo(schema, selection.name, parentGraphQlTypeName).graphQLTypeName) ->
+                    connectionRelation(selection, parentGraphQlTypeName, fragments, counter)
 
                 else -> {
                     val fieldTypeInfo =
@@ -224,6 +134,62 @@ class QueryTranspiler(
         }
         return result
     }
+
+    private fun isConnection(typeName: String): Boolean {
+        val edgeType = schema.getObjectType(typeName).getFieldDefinition("edges")?.let { GraphQLTypeUtil.unwrapAll(it.type) }
+        return edgeType is GraphQLObjectType && edgeType.getFieldDefinition("node") != null
+    }
+
+    private fun connectionRelation(
+        selection: Field,
+        parentGraphQlTypeName: String,
+        fragments: List<FragmentDefinition>,
+        counter: Counter
+    ): InternalQueryNode.Relation {
+        val connectionTypeName = getFieldTypeInfo(schema, selection.name, parentGraphQlTypeName).graphQLTypeName
+        val edgeTypeName = getFieldTypeInfo(schema, "edges", connectionTypeName).graphQLTypeName
+        val nodeTypeInfo = getFieldTypeInfo(schema, "node", edgeTypeName)
+
+        val connectionFields = collectFieldsFromSelectionSet(selection.selectionSet, fragments)
+        val edgesSelection = connectionFields.filter { it.name == "edges" }.let { if (it.isEmpty()) null else it.single() }
+        val edgeFields = edgesSelection?.let { collectFieldsFromSelectionSet(it.selectionSet, fragments) }.orEmpty()
+        val nodeSelection = edgesSelection?.let { edgeFields.single { it.name == "node" } }
+
+        return InternalQueryNode.Relation(
+            graphQLFieldName = selection.name,
+            graphQLAlias = selection.alias ?: selection.name,
+            sqlAlias = nodeTypeInfo.relationName,
+            fieldTypeInfo = nodeTypeInfo,
+            children = nodeSelection
+                ?.let { getChildrenFromSelectionSet(it.selectionSet, fragments, counter, nodeTypeInfo.graphQLTypeName) }
+                .orEmpty(),
+            arguments = selection.arguments,
+            connectionInfo =
+            ConnectionInfo(
+                graphQLTypeName = connectionTypeName,
+                typenameGraphQLAliases = connectionFields.aliasesOf(ByosConstants.GRAPHQL_TYPENAME_INTROSPECTION),
+                edgesGraphQLAlias = edgesSelection?.let { it.alias ?: it.name },
+                edgeGraphQLTypeName = edgeTypeName,
+                edgeTypenameGraphQLAliases = edgeFields.aliasesOf(ByosConstants.GRAPHQL_TYPENAME_INTROSPECTION),
+                nodeGraphQLAlias = nodeSelection?.let { it.alias ?: it.name },
+                cursorGraphQLAliases = edgeFields.aliasesOf(ByosConstants.CURSOR),
+                totalCountGraphQLAliases = connectionFields.aliasesOf("totalCount"),
+                pageInfos = connectionFields.filter { it.name == "pageInfo" }.map { pageInfoSelection ->
+                    val pageInfoFields = collectFieldsFromSelectionSet(pageInfoSelection.selectionSet, fragments)
+                    PageInfo(
+                        graphQLAlias = pageInfoSelection.alias ?: pageInfoSelection.name,
+                        graphQLTypeName = getFieldTypeInfo(schema, pageInfoSelection.name, connectionTypeName).graphQLTypeName,
+                        typenameGraphQLAliases = pageInfoFields.aliasesOf(ByosConstants.GRAPHQL_TYPENAME_INTROSPECTION),
+                        hasNextPageGraphQlAliases = pageInfoFields.aliasesOf("hasNextPage"),
+                        endCursorGraphQlAliases = pageInfoFields.aliasesOf("endCursor"),
+                    )
+                }
+            )
+        )
+    }
+
+    private fun List<Field>.aliasesOf(fieldName: String): List<String> =
+        filter { it.name == fieldName }.map { it.alias ?: it.name }
 
 //    fun resolveInternalQueryTree(
 //        relation: InternalQueryNode.Relation,
@@ -374,50 +340,67 @@ class QueryTranspiler(
                 .from(cte)
                 .limit(1)
 
-        return DSL.field(
-            DSL.with(cte)
+        val maxCountAfterCursor =
+            DSL.field(DSL.select(DSL.max(DSL.field("count_after_cursor"))).from(cte))
+
+        fun typenameEntries(aliases: List<String>, typeName: String) =
+            aliases.map { DSL.key(it).value(DSL.inline(typeName)) }.toTypedArray()
+
+        val select = DSL.with(cte)
                 .select(
                     when {
                         relation.connectionInfo != null -> {
+                            val edgesAlias = relation.connectionInfo.edgesGraphQLAlias
+                            val nodeAlias = relation.connectionInfo.nodeGraphQLAlias
                             DSL.jsonObject(
-                                DSL.key(
-                                    relation.connectionInfo
-                                        .edgesGraphQLAlias
-                                )
-                                    .value(
-                                        DSL.coalesce(
-                                            DSL.jsonArrayAgg(
-                                                DSL.jsonObject(
-                                                    DSL.key(
-                                                        relation.connectionInfo
-                                                            .nodeGraphQLAlias
-                                                    )
-                                                        .value(
-                                                            DSL.jsonObject(
-                                                                *attributeNames
-                                                                    .toTypedArray(),
-                                                                *subSelects
-                                                                    .toTypedArray()
-                                                            )
-                                                        ),
-                                                    *relation.connectionInfo
-                                                        .cursorGraphQLAliases
-                                                        .map {
+                                *typenameEntries(
+                                    relation.connectionInfo.typenameGraphQLAliases,
+                                    relation.connectionInfo.graphQLTypeName
+                                ),
+                                *listOfNotNull(
+                                    if (edgesAlias != null && nodeAlias != null)
+                                        DSL.key(
+                                            edgesAlias
+                                        )
+                                            .value(
+                                                DSL.coalesce(
+                                                    DSL.jsonArrayAgg(
+                                                        DSL.jsonObject(
                                                             DSL.key(
-                                                                it
+                                                                nodeAlias
                                                             )
                                                                 .value(
-                                                                    DSL.field(
-                                                                        cursor.name
+                                                                    DSL.jsonObject(
+                                                                        *attributeNames
+                                                                            .toTypedArray(),
+                                                                        *subSelects
+                                                                            .toTypedArray()
                                                                     )
-                                                                )
-                                                        }
-                                                        .toTypedArray()
+                                                                ),
+                                                            *relation.connectionInfo
+                                                                .cursorGraphQLAliases
+                                                                .map {
+                                                                    DSL.key(
+                                                                        it
+                                                                    )
+                                                                        .value(
+                                                                            DSL.field(
+                                                                                cursor.name
+                                                                            )
+                                                                        )
+                                                                }
+                                                                .toTypedArray(),
+                                                            *typenameEntries(
+                                                                relation.connectionInfo.edgeTypenameGraphQLAliases,
+                                                                relation.connectionInfo.edgeGraphQLTypeName
+                                                            )
+                                                        )
+                                                    ),
+                                                    DSL.jsonArray()
                                                 )
-                                            ),
-                                            DSL.jsonArray()
-                                        )
-                                    ),
+                                            )
+                                    else null
+                                ).toTypedArray(),
                                 *relation.connectionInfo
                                     .totalCountGraphQLAliases
                                     .map {
@@ -433,6 +416,10 @@ class QueryTranspiler(
                                         DSL.key(pageInfo.graphQLAlias)
                                             .value(
                                                 DSL.jsonObject(
+                                                    *typenameEntries(
+                                                        pageInfo.typenameGraphQLAliases,
+                                                        pageInfo.graphQLTypeName
+                                                    ),
                                                     *pageInfo.hasNextPageGraphQlAliases
                                                         .map {
                                                             DSL.key(
@@ -447,11 +434,7 @@ class QueryTranspiler(
                                                                             .ZERO ->
                                                                             true
                                                                         else ->
-                                                                            DSL.max(
-                                                                                DSL.field(
-                                                                                    "count_after_cursor"
-                                                                                )
-                                                                            )
+                                                                            maxCountAfterCursor
                                                                                 .greaterThan(
                                                                                     // count_after_cursor is counted before OFFSET and LIMIT
                                                                                     limitValue + (offsetValue ?: BigInteger.ZERO)
@@ -496,8 +479,10 @@ class QueryTranspiler(
                         }
                     }
                 )
-                .from(cte)
-        )
+        // Without edges nothing aggregates the CTE rows, so selecting FROM the CTE would return one row per node,
+        // or no row at all for an empty result. totalCount and pageInfo read the CTE through their own subqueries.
+        val selectsFromCte = relation.connectionInfo == null || relation.connectionInfo.edgesGraphQLAlias != null
+        return DSL.field(if (selectsFromCte) select.from(cte) else select)
             .`as`(relation.graphQLAlias)
     }
 }

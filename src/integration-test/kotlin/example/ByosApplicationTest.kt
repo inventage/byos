@@ -1020,4 +1020,177 @@ internal class ByosApplicationTest {
         """.trimIndent()
         assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
     }
+
+    @Test
+    fun connectionWithOnlyTotalCount() {
+        val query = """
+            query {
+              allFilms {
+                totalCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"totalCount":1000}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyTotalCount_noRows() {
+        val query = """
+            query {
+              filmByIds(where: {film_id: {_eq: -1}}) {
+                totalCount
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"filmByIds":{"totalCount":0}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun nestedConnectionWithOnlyTotalCount() {
+        val query = """
+            query {
+              actorById(where: {actor_id: {_eq: 1}}) {
+                actor_id
+                films {
+                  totalCount
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"actorById":{"actor_id":1,"films":{"totalCount":19}}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyPageInfo() {
+        val query = """
+            query {
+              allFilms(limit: 2) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"pageInfo":{"hasNextPage":true,"endCursor":"{\"film_id\" : 2}"}}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithOnlyTypename() {
+        val query = """
+            query {
+              allFilms {
+                __typename
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"__typename":"FilmConnection"}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithEdgesViaFragment() {
+        val query = """
+            query {
+              allFilms(limit: 2) {
+                ...FilmConnectionFields
+              }
+            }
+            fragment FilmConnectionFields on FilmConnection {
+              edges {
+                node {
+                  film_id
+                }
+              }
+              totalCount
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"edges":[{"node":{"film_id":1}},{"node":{"film_id":2}}],"totalCount":1000}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithPageInfoViaFragment() {
+        val query = """
+            query {
+              allFilms(limit: 2) {
+                pageInfo {
+                  ...PageInfoFields
+                }
+              }
+            }
+            fragment PageInfoFields on PageInfo {
+              hasNextPage
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {"data":{"allFilms":{"pageInfo":{"hasNextPage":true}}}}
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
+
+    @Test
+    fun connectionWithTypenameOnEveryLevel() {
+        val query = """
+            query {
+              allFilms(limit: 1) {
+                __typename
+                totalCount
+                edges {
+                  __typename
+                  cursor
+                  node {
+                    __typename
+                    film_id
+                  }
+                }
+                pageInfo {
+                  __typename
+                  hasNextPage
+                }
+              }
+            }
+            """.trimIndent()
+        val expectedResult = """
+            {
+              "data": {
+                "allFilms": {
+                  "__typename": "FilmConnection",
+                  "totalCount": 1000,
+                  "edges": [
+                    {
+                      "__typename": "FilmEdge",
+                      "cursor": "{\"film_id\" : 1}",
+                      "node": {
+                        "__typename": "Film",
+                        "film_id": 1
+                      }
+                    }
+                  ],
+                  "pageInfo": {
+                    "__typename": "PageInfo",
+                    "hasNextPage": true
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        assertJsonEquals(expectedResult, graphQLService.executeGraphQLQuery(query))
+    }
 }
