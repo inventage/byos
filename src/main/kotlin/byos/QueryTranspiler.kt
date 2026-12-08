@@ -36,7 +36,8 @@ data class FieldTypeInfo(val graphQLTypeName: String, val isList: Boolean) {
 data class ConnectionInfo(
     val graphQLTypeName: String,
     val typenameGraphQLAliases: List<String>,
-    // currently only supports one edge and node per connection
+    // Null when the query selects no `edges` (only totalCount, pageInfo or __typename).
+    // At most one `edges` and one `node` selection per connection is supported.
     val edgesGraphQLAlias: String?,
     val edgeGraphQLTypeName: String,
     val edgeTypenameGraphQLAliases: List<String>,
@@ -478,8 +479,10 @@ class QueryTranspiler(
                         }
                     }
                 )
-        val edgesOmitted = relation.connectionInfo != null && relation.connectionInfo.edgesGraphQLAlias == null
-        return DSL.field(if (edgesOmitted) select else select.from(cte))
+        // Without edges nothing aggregates the CTE rows, so selecting FROM the CTE would return one row per node,
+        // or no row at all for an empty result. totalCount and pageInfo read the CTE through their own subqueries.
+        val selectsFromCte = relation.connectionInfo == null || relation.connectionInfo.edgesGraphQLAlias != null
+        return DSL.field(if (selectsFromCte) select.from(cte) else select)
             .`as`(relation.graphQLAlias)
     }
 }
