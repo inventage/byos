@@ -1,6 +1,6 @@
 # Bring Your Own Schema (BYOS)
 
-[![Build Pipeline](https://img.shields.io/github/actions/workflow/status/inventage/byos/build.yml?branch=main&label=build)](https://github.com/inventage/byos/actions/workflows/build.yml)
+[![Build Pipeline](https://img.shields.io/github/actions/workflow/status/inventage/byos/build-pipeline.yml?branch=main&label=build)](https://github.com/inventage/byos/actions/workflows/build-pipeline.yml)
 
 BYOS transpiles GraphQL queries to SQL. It implements the concepts from [my thesis](https://db.cs.uni-tuebingen.de/theses/2023/lukas-sailer/lukas-sailer-2023.pdf) and shows how to bring your own GraphQL schema and turn queries against it into efficient SQL.
 
