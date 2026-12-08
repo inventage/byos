@@ -66,7 +66,7 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
     }
 
     fun executeGraphQLQuery(requestInfo: RequestInfo): String {
-        val (document, operationName, _) = requestInfo // TODO support variables
+        val (document, operationName, _) = requestInfo
 
         val errors = schemaValidator.validateDocument(schema, document, locale)
         if (errors.isNotEmpty()) {
