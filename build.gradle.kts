@@ -1,6 +1,7 @@
 //https://docs.gradle.org/current/kotlin-dsl/index.html
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
 import nu.studer.gradle.jooq.JooqEdition
 import nu.studer.gradle.jooq.JooqGenerate
 
@@ -8,7 +9,6 @@ import nu.studer.gradle.jooq.JooqGenerate
 plugins {
     kotlin("jvm") version "2.5.0"
     id("nu.studer.jooq") version "10.2.1"
-    id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
     kotlin("plugin.spring") version "2.5.0"
     `maven-publish`
@@ -30,6 +30,16 @@ extra["testcontainers.version"] = "2.0.5"
 val kotlinLibrariesVersion = "2.2.0"
 // Keep jOOQ in line with the committed generated classes; Spring Boot 3.5 would pull in 3.19.
 extra["jooq.version"] = "3.17.6"
+
+// Import the Spring Boot BOM directly. The Spring Boot Gradle plugin calls Gradle APIs that Gradle 11 removes,
+// and this library has no use for bootJar.
+// Without this, the BOM pins Kotlin artifacts, the compiler's build tools included, to an older Kotlin release.
+extra["kotlin.version"] = getKotlinPluginVersion()
+dependencyManagement {
+    imports {
+        mavenBom("org.springframework.boot:spring-boot-dependencies:3.5.16")
+    }
+}
 
 dependencies {
     jooqGenerator("org.postgresql:postgresql:42.2.27")
@@ -129,14 +139,7 @@ publishing {
 }
 
 tasks.jar {
-    enabled = true
-    // Remove `plain` postfix from jar file name
-    archiveClassifier.set("")
     exclude("db/**")
-}
-
-tasks.bootJar {
-    enabled = false
 }
 
 kotlin {
@@ -144,6 +147,8 @@ kotlin {
     coreLibrariesVersion = kotlinLibrariesVersion
     compilerOptions {
         freeCompilerArgs.addAll("-Xjsr305=strict", "-Xjdk-release=17")
+        // Spring reads parameter names at runtime, so keep them in the class files.
+        javaParameters.set(true)
         jvmTarget.set(JvmTarget.JVM_17)
         // Kotlin compilers read metadata at most one version newer than their own, so 2.5 metadata would lock out
         // consumers below Kotlin 2.4. 2.2 is the oldest level the 2.5 compiler still accepts.
@@ -155,6 +160,7 @@ kotlin {
 // The build runs on newer JDKs, but consumers may still be on 17: fail on any API missing there.
 tasks.withType<JavaCompile> {
     options.release.set(17)
+    options.compilerArgs.add("-parameters")
 }
 
 tasks.withType<Test> {
