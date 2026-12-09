@@ -2,6 +2,7 @@ package byos
 
 import byos.ByosConstants.GRAPHQL_OPERATION_NAME
 import byos.ByosConstants.GRAPHQL_OPERATION_QUERY
+import byos.ByosConstants.GRAPHQL_RESULT_DATA
 import byos.ByosConstants.GRAPHQL_RESULT_ERRORS
 import byos.ByosConstants.GRAPHQL_VARIABLES
 import com.fasterxml.jackson.core.JsonProcessingException
@@ -110,9 +111,11 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
             queryTranspiler.buildInternalQueryTrees(ast, fragments)
                     .map { queryTranspiler.resolveInternalQueryTree(it, requestInfo.variables) }
         } catch (e: IllegalStateException) {
-            // The transpiler throws these when schema and database don't match. That's a server
-            // problem, but the client should still see the message.
-            return errorResponse(e.message)
+            // The transpiler throws these when schema and database don't match. The request itself is
+            // valid and execution failed, so `data` is null: https://spec.graphql.org/October2021/#sec-Data
+            return jsonObjectMapper.writeValueAsString(
+                    mapOf(GRAPHQL_RESULT_DATA to null, GRAPHQL_RESULT_ERRORS to listOf(mapOf("message" to e.message)))
+            )
         }
         val results = queryParts.map { jooq.fetch(jooq.renderInlined(DSL.select(it))) }
 

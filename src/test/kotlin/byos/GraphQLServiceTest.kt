@@ -77,10 +77,10 @@ class GraphQLServiceTest {
     }
 
     @Test
-    fun `field missing from the database returns its message as an error`() {
+    fun `field missing from the database returns its message with null data`() {
         val response = execute("""{"query": "{ films { title } }"}""")
 
-        assertFalse(response.has("data"))
+        assertTrue(response["data"].isNull)
         assertEquals(
             "Field title does not exist on table film",
             response["errors"][0]["message"].textValue()
