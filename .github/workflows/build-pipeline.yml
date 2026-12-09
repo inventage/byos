@@ -1,6 +1,8 @@
 name: Build Pipeline
 on:
+  # Branch pushes are covered by pull_request; an unfiltered push trigger runs the pipeline twice per PR push.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
