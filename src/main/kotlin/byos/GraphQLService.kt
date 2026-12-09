@@ -75,9 +75,14 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
             )
         }
 
+        val operations = document.definitions.filterIsInstance<OperationDefinition>()
         val ast =
-                operationName?.let { document.getOperationDefinition(it).get() }
-                        ?: document.definitions.filterIsInstance<OperationDefinition>().single()
+                (if (operationName == null) operations.singleOrNull() else operations.find { it.name == operationName })
+                        ?: return jsonObjectMapper.writeValueAsString(
+                                mapOf(GRAPHQL_RESULT_ERRORS to listOf(mapOf("message" to
+                                        if (operationName == null) "Must provide operation name if query contains multiple operations."
+                                        else "Unknown operation named '$operationName'.")))
+                        )
 
         if (ast.name == introspectionQuery) {
             val result = graphQL.execute(IntrospectionQuery.INTROSPECTION_QUERY)
