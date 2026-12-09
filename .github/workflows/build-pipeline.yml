@@ -67,22 +67,31 @@ jobs:
           echo "MAJOR_MINOR_PATCH" "${major_minor_patch}"
           
           date=$(date -u +%Y%m%d%H%M)
-          release_candidate_version=${major_minor_patch}${date}-${{ github.run_number }}-${GITHUB_SHA::7}
+          # On pull_request, GITHUB_SHA is GitHub's temporary merge commit; use the PR head so the sha exists on the branch.
+          build_sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "BUILD_SHA=$build_sha" >> $GITHUB_ENV
+          release_candidate_version=${major_minor_patch}${date}-${{ github.run_number }}-${build_sha::7}
           echo "RELEASE_CANDIDATE_VERSION=$release_candidate_version" >> $GITHUB_ENV
           
           sed -i "s/^version=.*/version=${release_candidate_version}/" version.properties
           
-          echo "VERSION" version
+          echo "VERSION ${release_candidate_version}"
+          echo "### Build" >> $GITHUB_STEP_SUMMARY
+          echo "- Version \`$release_candidate_version\`" >> $GITHUB_STEP_SUMMARY
 
       - name: Publish to Nexus Repository
-        run: ./gradlew publish -PbuildNumber=${{ github.run_number }} -PbuildRevision=${GITHUB_SHA} -Pversion=${RELEASE_CANDIDATE_VERSION}
+        run: ./gradlew publish -PbuildNumber=${{ github.run_number }} -PbuildRevision=${BUILD_SHA} -Pversion=${RELEASE_CANDIDATE_VERSION}
         env:
           NEXUS_USERNAME: ${{ secrets.NEXUS_USERNAME }}
           NEXUS_PASSWORD: ${{ secrets.NEXUS_PASSWORD }}
 
       - name: Build summary
+        if: always()
         run: |
-          echo "### Build successful! :rocket:" >> $GITHUB_STEP_SUMMARY
-          echo "- Version \`$RELEASE_CANDIDATE_VERSION\`" >> $GITHUB_STEP_SUMMARY
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "- Published to Nexus :rocket:" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "- Publish failed :x:" >> $GITHUB_STEP_SUMMARY
+          fi
         
         

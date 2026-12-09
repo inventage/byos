@@ -114,6 +114,7 @@ jobs:
       - name: Summary
         run: |
           echo "## Version info" >> $GITHUB_STEP_SUMMARY
+          echo "- **version**: \`${{ inputs.version }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **semver**: \`${{ steps.parse.outputs.SEMVER }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **sha** (short): \`${{ steps.parse.outputs.GIT_SHA }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **sha** (full): \`${{ steps.parse.outputs.FULL_SHA }}\`" >> $GITHUB_STEP_SUMMARY
