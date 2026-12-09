@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1]-202612081526-44-e8fd011
+
+### Changed
+
+- The published jar now depends on Kotlin stdlib and `kotlin-reflect` 2.2.0 (was 1.8). Its Kotlin metadata is at
+  language level 2.2, so Kotlin consumers need Kotlin 2.1 or newer. Java 17 is still the minimum.
+- Dependency versions without an explicit version, such as `jackson-module-kotlin`, now come from the Spring Boot 3.5.16
+  BOM (was 3.0.4).
+
 ### Fixed
 
 - Connection queries that don't select `edges`, e.g. `{ allFilms { totalCount } }`, `{ allFilms { pageInfo { hasNextPage } } }`
