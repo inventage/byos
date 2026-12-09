@@ -2,7 +2,6 @@ package example
 
 import byos.QueryTranspiler
 import byos.WhereCondition
-import byos.executeJooqQuery
 import byos.formatGraphQLResponse
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper

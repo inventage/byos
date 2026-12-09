@@ -16,6 +16,8 @@ import graphql.parser.Parser
 import graphql.schema.GraphQLSchema
 import graphql.validation.Validator
 import org.jooq.DSLContext
+import org.jooq.Formattable
+import org.jooq.JSONFormat
 import org.jooq.impl.DSL
 import java.util.*
 
@@ -103,3 +105,17 @@ class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionSer
     }
 }
 
+
+// unwrap singletons and wrap in data object
+fun List<Formattable>.formatGraphQLResponse(): String =
+    map { it.formatJSON(GRAPHQL_FORMAT) }
+        .joinToString(
+            separator = ",",
+            prefix = "{\"data\":{",
+            postfix = "}}",
+            transform = { it.substring(2, it.length - 2) }
+        )
+
+val GRAPHQL_FORMAT = JSONFormat()
+    .header(false)
+    .recordFormat(JSONFormat.RecordFormat.OBJECT)
