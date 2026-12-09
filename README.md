@@ -109,7 +109,7 @@ ALTER TABLE category
 
 ### Using your own database
 
-- Point the jOOQ connection at your database, and change the SQL dialect if it isn't PostgreSQL.
+- Point the jOOQ connection at your database. BYOS supports PostgreSQL only and refuses to start with any other SQL dialect.
 - Write a GraphQL schema that matches the SQL schema.
 - Define the relationships and how to resolve them.
 

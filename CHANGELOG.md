@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Breaking: BYOS supports PostgreSQL only. `GraphQLService` now throws an `IllegalArgumentException` when its `DSLContext`
+  uses another SQL dialect. Nested relations never worked on H2, for example, because H2 can't see outer columns inside
+  the nested query ([#19](https://github.com/inventage/byos/issues/19)).
+
 ## [1.1.1]-202612081526-44-e8fd011
 
 ### Changed

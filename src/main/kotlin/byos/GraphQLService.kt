@@ -16,6 +16,7 @@ import graphql.parser.Parser
 import graphql.schema.GraphQLSchema
 import graphql.validation.Validator
 import org.jooq.DSLContext
+import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import java.util.*
 
@@ -27,6 +28,13 @@ data class RequestInfo(
 
 
 class GraphQLService(val schema: GraphQLSchema, private val tableAndConditionService: TableAndConditionService, private val jooq: DSLContext) {
+
+    init {
+        // Nested relations use correlated CTEs, which H2 rejects (#19).
+        require(jooq.dialect().family() == SQLDialect.POSTGRES) {
+            "BYOS supports PostgreSQL only, but the DSLContext uses ${jooq.dialect()}"
+        }
+    }
 
     private val introspectionQuery = "IntrospectionQuery"
     private val locale = Locale.ENGLISH
