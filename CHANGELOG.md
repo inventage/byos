@@ -8,8 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `GraphQLService.executeGraphQLRequest(body)` takes the HTTP request body and returns the response, or null when the body has no `query`.
+  A body that isn't JSON or a query with a syntax error comes back as an `errors` response.
+
 ### Fixed
 
+- `GraphQLService.executeGraphQLQuery` threw on bad requests, which usually ended as a server error. An `operationName` that matches
+  no operation, and several operations without an `operationName` now return an `errors` response without `data`. Fields or
+  arguments missing from the database return their message with `"data": null`. No SQL runs in either case. Validation errors no
+  longer include `"data": null` ([#14](https://github.com/inventage/byos/issues/14)).
 - Connection queries that don't select `edges`, e.g. `{ allFilms { totalCount } }`, `{ allFilms { pageInfo { hasNextPage } } }`
   or `{ allFilms { __typename } }`, failed with a server error. They now return the requested fields. Fragments on a connection,
   its `edges` and its `pageInfo` are now resolved, and `__typename` works on all three ([#5](https://github.com/inventage/byos/issues/5)).
