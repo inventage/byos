@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** `byos.executeJooqQuery` and `byos.PrettyPrinter`. They were example code with hardcoded credentials, and
+  `executeJooqQuery` leaked a JDBC connection per call. Pass your own `DSLContext` to `GraphQLService`. For SQL logging, enable
+  jOOQ's `org.jooq.tools.LoggerListener` at debug level ([#18](https://github.com/inventage/byos/issues/18)).
+
 ### Fixed
 
 - Connection queries that don't select `edges`, e.g. `{ allFilms { totalCount } }`, `{ allFilms { pageInfo { hasNextPage } } }`
